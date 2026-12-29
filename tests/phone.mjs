@@ -127,7 +127,7 @@ class App {
 
   // Names of the part cards on the home page, in order.
   get partCards() {
-    return [...this.doc.querySelectorAll('#parts .part')].map(b => b.querySelector('.part-name').textContent);
+    return [...this.doc.querySelectorAll('#parts .part[data-id]')].map(b => b.querySelector('.part-name').textContent);
   }
 
   get toast() { return this.$('#toast').textContent; }
@@ -140,14 +140,14 @@ class App {
 
   // How many of the last 14 days are lit on a part's card.
   litDays(name) {
-    return [...this.doc.querySelectorAll('#parts .part')]
+    return [...this.doc.querySelectorAll('#parts .part[data-id]')]
       .find(b => b.querySelector('.part-name').textContent === name)
       .querySelectorAll('.m.on').length;
   }
 
   // Whether today's little square on a part's card is lit.
   litToday(name) {
-    return !!([...this.doc.querySelectorAll('#parts .part')]
+    return !!([...this.doc.querySelectorAll('#parts .part[data-id]')]
       .find(b => b.querySelector('.part-name').textContent === name)
       .querySelector('.m.today.on'));
   }
@@ -181,20 +181,29 @@ class App {
     this.$('#part-delete').click();
   }
 
-  // Names in the deleted parts sheet, [] when the home page has no link to it.
-  get deletedParts() {
-    if (this.$('#btn-deleted').style.display === 'none') return [];
-    this.$('#btn-deleted').click();
-    const names = [...this.doc.querySelectorAll('#deleted-list .del-name')].map(n => n.textContent);
-    this.$('#deleted-done').click();
-    return names;
+  get hasBacklog() { return !!this.$('#btn-backlog'); }
+
+  // Opens the Backlog card and reads it: [{ part, exercises: [{ name, sets, note }] }].
+  get backlog() {
+    this.$('#btn-backlog').click();
+    const text = el => el ? el.textContent : '';
+    const parts = [...this.doc.querySelectorAll('#backlog-list .bl-part')].map(p => ({
+      part: text(p.querySelector('.bl-name')),
+      exercises: [...p.querySelectorAll('.h-ex')].map(e => ({
+        name: text(e.querySelector('.h-name')), sets: text(e.querySelector('.h-sets')), note: text(e.querySelector('.h-note')),
+      })),
+    }));
+    this.$('#backlog-done').click();
+    return parts;
   }
 
+  get backlogParts() { return this.hasBacklog ? this.backlog.map(p => p.part) : []; }
+
   restorePart(name) {
-    this.$('#btn-deleted').click();
-    [...this.doc.querySelectorAll('#deleted-list .del-row')]
-      .find(r => r.querySelector('.del-name').textContent === name).querySelector('button').click();
-    if (this.$('#deleted-overlay').classList.contains('open')) this.$('#deleted-done').click();
+    this.$('#btn-backlog').click();
+    [...this.doc.querySelectorAll('#backlog-list .bl-part')]
+      .find(p => p.querySelector('.bl-name').textContent === name).querySelector('button').click();
+    if (this.$('#backlog-overlay').classList.contains('open')) this.$('#backlog-done').click();
   }
 
   // Names offered as "which part does it train" when adding an exercise.
@@ -207,7 +216,7 @@ class App {
 
   // The colour of a part's key square on its card.
   partColor(name) {
-    const card = [...this.doc.querySelectorAll('#parts .part')].find(b => b.querySelector('.part-name').textContent === name);
+    const card = [...this.doc.querySelectorAll('#parts .part[data-id]')].find(b => b.querySelector('.part-name').textContent === name);
     return card.querySelector('.key').dataset.color;
   }
 

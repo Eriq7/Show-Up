@@ -331,12 +331,20 @@
   .menu-cancel { flex: none; width: 100%; margin-top: 4px; }
   #part-delete { text-align: center; }
 
-  .del-row { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
-  .del-row:first-child { border-top: 0; }
-  .del-text { flex: 1; min-width: 0; }
-  .del-name { font-weight: 600; overflow-wrap: anywhere; }
-  .del-sum { margin-top: 2px; font-size: 13px; color: var(--ink2); }
-  .del-row button {
+  .bl-part { padding: 16px 0; border-top: 1px solid var(--line); }
+  .bl-part:first-child { border-top: 0; padding-top: 0; }
+  .bl-head { display: flex; align-items: center; gap: 10px; }
+  .bl-text { flex: 1; min-width: 0; }
+  .bl-name { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+  .bl-sum { margin-top: 2px; font-size: 13px; color: var(--ink2); }
+  #backlog-overlay .sheet-box { padding-bottom: 0; } /* the pinned button below brings its own */
+  .bl-foot {
+    position: sticky; bottom: 0; z-index: 1;
+    margin: 0 -16px;
+    padding: 12px 16px max(20px, env(safe-area-inset-bottom));
+    background: var(--card);
+  }
+  .bl-head button {
     flex-shrink: 0; min-height: 40px; padding: 0 16px;
     background: var(--raised); border: 0; border-radius: 999px; font-size: 14px; font-weight: 600;
   }
@@ -394,7 +402,6 @@
     <h2 data-i18n="startTraining">开始训练</h2>
     <div class="parts" id="parts"></div>
     <div class="home-foot">
-      <button class="link-btn" id="btn-deleted" onclick="openDeleted()" data-i18n="deletedParts">已删除的部位</button>
       <button class="link-btn" id="btn-import" onclick="openImport()" data-i18n="importOld">导入旧 App 数据</button>
     </div>
   </main>
@@ -490,14 +497,14 @@
   </div>
 </div>
 
-<!-- ═══════════════════════════ DELETED PARTS ═══════════════════════════ -->
-<div id="deleted-overlay" class="overlay">
+<!-- ═══════════════════════════ BACKLOG ═══════════════════════════ -->
+<div id="backlog-overlay" class="overlay">
   <div class="sheet-box">
-    <div class="modal-title" data-i18n="deletedParts">已删除的部位</div>
-    <div class="sheet-hint" data-i18n="deletedHint"></div>
-    <div id="deleted-list"></div>
-    <div class="modal-btns">
-      <button class="modal-confirm" id="deleted-done" onclick="closeDeleted()" data-i18n="done">完成</button>
+    <div class="modal-title" data-i18n="backlog">Backlog</div>
+    <div class="sheet-hint" data-i18n="backlogHint"></div>
+    <div class="history" id="backlog-list"></div>
+    <div class="modal-btns bl-foot">
+      <button class="modal-confirm" id="backlog-done" onclick="closeBacklog()" data-i18n="done">完成</button>
     </div>
   </div>
 </div>
@@ -577,8 +584,8 @@ const OTHER_COLOR = '#8e8e93';
 const BUILTIN_PARTS = ['chest', 'shoulders', 'back'];
 
 // state.routines[partId]  { displayName, color, lastTrainedAt, exercises: [{ name, note, sets, part? }], archived? }
-//   `archived`: the user deleted the part. It leaves the home page but nothing is erased: its days stay on
-//   the heatmap under its own name and colour, and restoring it brings its exercises back as they were.
+//   `archived`: the user deleted the part. Its card goes into the Backlog but nothing is erased: its days
+//   stay on the heatmap under its own name and colour, and restoring it brings its exercises back as they were.
 //   `part`: the part the exercise trains, when it isn't the one whose card it sits in.
 // state.partOrder         part ids in the order the home page shows them (user_state is jsonb: key order isn't kept)
 // state.logs[partId]      ['YYYY-MM-DD', ...] days that part was trained; the same day may appear twice (old app taps)
@@ -688,11 +695,12 @@ const STRINGS = {
     ariaPartMenu: n => `${n}：更多`,
     deletePart: '删除这个部位',
     deletePartTitle: n => `删除“${n}”？`,
-    deletePartMsg: '只是从首页拿掉。练过的日子、动作、重量和备注都留着，随时能在首页底部“已删除的部位”里恢复。',
-    partDeleted: n => `已删除“${n}”，记录都还在`,
-    deletedParts: '已删除的部位',
-    deletedHint: '恢复后，动作、重量和备注跟删除时一样。',
-    deletedSum: (ex, days) => `${ex} 个动作，练过 ${days} 天`,
+    deletePartMsg: '它会放进首页的 Backlog。练过的日子、动作、重量和备注都留着，随时能打开看，也能恢复。',
+    partDeleted: n => `“${n}”已放进 Backlog`,
+    backlog: 'Backlog',
+    backlogHint: '以前的部位和动作，留着参考。看这里不会开始训练。',
+    backlogSum: (parts, ex) => `${parts} 个部位，${ex} 个动作`,
+    trainedDays: days => `练过 ${days} 天`,
     restore: '恢复', ariaRestore: n => `恢复${n}`,
     partRestored: n => `已恢复“${n}”`,
     today: '今天', yesterday: '昨天', daysAgo: n => `${n} 天前`, notYet: '还没练', inProgress: '进行中',
@@ -783,11 +791,12 @@ const STRINGS = {
     ariaPartMenu: n => `${n}: more`,
     deletePart: 'Delete this part',
     deletePartTitle: n => `Delete “${n}”?`,
-    deletePartMsg: 'It only leaves the home page. Its days, exercises, weights and notes are kept, and you can bring it back from “Deleted parts” at the bottom of the home page.',
-    partDeleted: n => `Deleted “${n}”. Its records are kept`,
-    deletedParts: 'Deleted parts',
-    deletedHint: 'Restoring brings back its exercises, weights and notes as they were.',
-    deletedSum: (ex, days) => `${ex} ${ex === 1 ? 'exercise' : 'exercises'}, trained ${days} ${days === 1 ? 'day' : 'days'}`,
+    deletePartMsg: 'It moves to the Backlog on the home page. Its days, exercises, weights and notes are kept: look at them there any time, or bring it back.',
+    partDeleted: n => `“${n}” moved to Backlog`,
+    backlog: 'Backlog',
+    backlogHint: "Parts and exercises you put away. Looking here doesn't start a workout.",
+    backlogSum: (parts, ex) => `${parts} ${parts === 1 ? 'part' : 'parts'}, ${ex} ${ex === 1 ? 'exercise' : 'exercises'}`,
+    trainedDays: days => `Trained ${days} ${days === 1 ? 'day' : 'days'}`,
     restore: 'Restore', ariaRestore: n => `Restore ${n}`,
     partRestored: n => `Restored “${n}”`,
     today: 'Today', yesterday: 'Yesterday', daysAgo: n => `${n}d ago`, notYet: 'Not yet', inProgress: 'In progress',
@@ -1090,6 +1099,20 @@ function renderParts(todayIso) {
     wrap.append(b, menu);
     box.appendChild(wrap);
   });
+  const gone = deletedPartIds();
+  if (gone.length) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'part';
+    b.id = 'btn-backlog';
+    b.innerHTML = `<span class="part-name">${esc(t('backlog'))}</span>` +
+      `<span class="part-when">${esc(t('backlogSum', gone.length, gone.reduce((n, id) => n + state.routines[id].exercises.length, 0)))}</span>`;
+    b.onclick = openBacklog;
+    const wrap = document.createElement('div');
+    wrap.className = 'part-wrap';
+    wrap.appendChild(b);
+    box.appendChild(wrap);
+  }
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'add-part';
@@ -1097,7 +1120,6 @@ function renderParts(todayIso) {
   add.textContent = t('addPart');
   add.onclick = openAddPart;
   box.appendChild(add);
-  document.getElementById('btn-deleted').style.display = deletedPartIds().length ? '' : 'none';
 }
 
 function renderHome() {
@@ -1189,6 +1211,14 @@ function dayWorkouts(iso) {
     .sort((a, b) => a.startedAt - b.startedAt);
 }
 
+// Exercises to read, not to do: name, weight×reps of every set, note.
+function exerciseList(exercises) {
+  return exercises.map(ex =>
+    `<div class="h-ex"><div class="h-name">${esc(ex.name)}</div>` +
+    `<div class="h-sets">${ex.sets.map(x => `${x.weight || 0}×${x.reps || 0}`).join('  ')}</div>` +
+    (ex.note ? `<div class="h-note">${esc(ex.note)}</div>` : '') + `</div>`).join('');
+}
+
 function drawHistory() {
   const box = document.getElementById('day-history');
   const works = dayWorkouts(dayIso);
@@ -1205,10 +1235,7 @@ function drawHistory() {
     el.className = 'h-work';
     el.innerHTML = `<div class="h-title">${keyHtml(partColor(w.routineKey))}${esc(routineName(w.routineKey))}` +
       `<span class="h-time">${pad2(time.getHours())}:${pad2(time.getMinutes())}</span></div>` +
-      w.exercises.map(ex =>
-        `<div class="h-ex"><div class="h-name">${esc(ex.name)}</div>` +
-        `<div class="h-sets">${ex.sets.map(x => `${x.weight || 0}×${x.reps || 0}`).join('  ')}</div>` +
-        (ex.note ? `<div class="h-note">${esc(ex.note)}</div>` : '') + `</div>`).join('');
+      exerciseList(w.exercises);
     box.appendChild(el);
   });
 }
@@ -1304,33 +1331,37 @@ function restorePart(id) {
   toast(t('partRestored', routineName(id)));
 }
 
-function openDeleted() {
-  drawDeleted();
-  document.getElementById('deleted-overlay').classList.add('open');
+// ───── the Backlog: everything deleted parts held, to look at ─────
+// Only a sheet to read. Opening a part's card starts a workout, and looking something up mustn't.
+function openBacklog() {
+  drawBacklog();
+  document.getElementById('backlog-overlay').classList.add('open');
+  document.querySelector('#backlog-overlay .sheet-box').scrollTop = 0;
 }
 
-function closeDeleted() {
-  document.getElementById('deleted-overlay').classList.remove('open');
+function closeBacklog() {
+  document.getElementById('backlog-overlay').classList.remove('open');
 }
 
-function drawDeleted() {
-  const box = document.getElementById('deleted-list');
+function drawBacklog() {
+  const box = document.getElementById('backlog-list');
   box.innerHTML = '';
   deletedPartIds().forEach(id => {
-    const row = document.createElement('div');
-    row.className = 'del-row';
-    row.innerHTML = `${keyHtml(partColor(id))}<div class="del-text"><div class="del-name">${esc(routineName(id))}</div>` +
-      `<div class="del-sum">${esc(t('deletedSum', state.routines[id].exercises.length, new Set(state.logs[id] || []).size))}</div></div>`;
+    const el = document.createElement('div');
+    el.className = 'bl-part';
+    el.innerHTML = `<div class="bl-head">${keyHtml(partColor(id))}<div class="bl-text"><div class="bl-name">${esc(routineName(id))}</div>` +
+      `<div class="bl-sum">${esc(t('trainedDays', new Set(state.logs[id] || []).size))}</div></div></div>` +
+      exerciseList(state.routines[id].exercises);
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = t('restore');
     btn.setAttribute('aria-label', t('ariaRestore', routineName(id)));
     btn.onclick = () => {
       restorePart(id);
-      if (deletedPartIds().length) drawDeleted(); else closeDeleted();
+      if (deletedPartIds().length) drawBacklog(); else closeBacklog();
     };
-    row.appendChild(btn);
-    box.appendChild(row);
+    el.querySelector('.bl-head').appendChild(btn);
+    box.appendChild(el);
   });
 }
 
@@ -1341,7 +1372,7 @@ overlayClosesOnOutsideTap('day-overlay', closeDay);
 overlayClosesOnOutsideTap('addpart-overlay', closeAddPart);
 overlayClosesOnOutsideTap('import-overlay', closeImport);
 overlayClosesOnOutsideTap('part-overlay', closePartSheet);
-overlayClosesOnOutsideTap('deleted-overlay', closeDeleted);
+overlayClosesOnOutsideTap('backlog-overlay', closeBacklog);
 
 // ───── bringing over the old Gym Log app's data ─────
 // The old app lived at another address, so its data can't be read from here: it copies everything as text

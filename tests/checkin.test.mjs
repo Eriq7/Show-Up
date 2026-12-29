@@ -417,7 +417,7 @@ test('a deleted part leaves the home page for good, and every day it was trained
 
   app = await phone.launch();
   assert.deepEqual(
-    { cards: app.partCards, deleted: app.deletedParts, today: app.heat(TODAY), training: await app.dayTraining(TODAY) },
+    { cards: app.partCards, deleted: app.backlogParts, today: app.heat(TODAY), training: await app.dayTraining(TODAY) },
     { cards: ['肩', '背'], deleted: ['胸'], today: ['胸'],
       training: [{ part: '胸', exercises: [{ name: '卧推', sets: '60×12', note: '' }] }] });
 });
@@ -428,7 +428,7 @@ test('restoring a deleted part brings back its exercises, weights and notes', as
   const again = await phone.launch();
   again.restorePart('胸');
 
-  assert.deepEqual({ cards: again.partCards, deleted: again.deletedParts }, { cards: ['胸', '肩', '背'], deleted: [] });
+  assert.deepEqual({ cards: again.partCards, deleted: again.backlogParts }, { cards: ['胸', '肩', '背'], deleted: [] });
   await again.openRoutine('胸');
   assert.deepEqual({ weights: again.weights(0), note: again.note(0) }, { weights: [60, 60, 60], note: '座椅 4 档' });
 });
@@ -438,7 +438,7 @@ test('adding a part with a deleted part’s name brings the old one back', async
   app.deletePart('胸');
   app.addPart('胸');
 
-  assert.deepEqual({ cards: app.partCards, deleted: app.deletedParts }, { cards: ['胸', '肩', '背'], deleted: [] });
+  assert.deepEqual({ cards: app.partCards, deleted: app.backlogParts }, { cards: ['胸', '肩', '背'], deleted: [] });
   await app.openRoutine('胸');
   assert.deepEqual(app.weights(0), [60, 60, 60]);
 });
@@ -520,4 +520,35 @@ test('a part deleted on one phone is deleted on the other, with its data', async
   again.restorePart('胸');
   await again.openRoutine('胸');
   assert.deepEqual(again.weights(0), [60, 60, 60]);
+});
+
+test('the Backlog card shows everything a deleted part held, and is only there when something was deleted', async () => {
+  const { app } = await trainedChest();
+  const before = app.hasBacklog;
+  app.deletePart('胸');
+  app.deletePart('肩');
+
+  assert.deepEqual({ before, cards: app.partCards, backlog: app.backlog }, {
+    before: false, cards: ['背'],
+    backlog: [
+      { part: '胸', exercises: [{ name: '卧推', sets: '60×12  60×12  60×12', note: '座椅 4 档' }] },
+      { part: '肩', exercises: [] },
+    ] });
+});
+
+test('looking at the Backlog in the middle of a workout neither ends it nor starts another', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  await app.register(EMAIL, PASSWORD);
+  app.deletePart('胸');
+  await app.openRoutine('背');
+  app.addExercise('划船', 2);
+  app.completeSets(0, 1);
+  await app.goHome();
+  app.backlog;
+  await app.openRoutine('背');
+  app.tapAction(0, 1);
+  await app.endWorkout();
+
+  assert.deepEqual({ page: app.page, dialogs: phone.dialogs, today: app.heat(TODAY) }, { page: 'home', dialogs: [], today: ['背'] });
 });
