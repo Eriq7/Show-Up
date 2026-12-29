@@ -175,6 +175,36 @@ class App {
     this.$('#part-add-confirm').click();
   }
 
+  // Taps ⋯ on a part's card, then the red delete button in the sheet that opens.
+  deletePart(name) {
+    this.$(`.part-menu[aria-label="${name}：更多"]`).click();
+    this.$('#part-delete').click();
+  }
+
+  // Names in the deleted parts sheet, [] when the home page has no link to it.
+  get deletedParts() {
+    if (this.$('#btn-deleted').style.display === 'none') return [];
+    this.$('#btn-deleted').click();
+    const names = [...this.doc.querySelectorAll('#deleted-list .del-name')].map(n => n.textContent);
+    this.$('#deleted-done').click();
+    return names;
+  }
+
+  restorePart(name) {
+    this.$('#btn-deleted').click();
+    [...this.doc.querySelectorAll('#deleted-list .del-row')]
+      .find(r => r.querySelector('.del-name').textContent === name).querySelector('button').click();
+    if (this.$('#deleted-overlay').classList.contains('open')) this.$('#deleted-done').click();
+  }
+
+  // Names offered as "which part does it train" when adding an exercise.
+  get partChoices() {
+    this.$('.btn-add-exercise').click();
+    const names = [...this.doc.querySelectorAll('#modal-parts .chip')].map(c => c.textContent);
+    this.$('.modal-cancel').click();
+    return names;
+  }
+
   // The colour of a part's key square on its card.
   partColor(name) {
     const card = [...this.doc.querySelectorAll('#parts .part')].find(b => b.querySelector('.part-name').textContent === name);

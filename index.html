@@ -87,24 +87,29 @@
 
   h2 { margin: 18px 16px 12px; font-size: 22px; line-height: 1.2; font-weight: 700; }
   .parts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 16px; }
+  .part-wrap { position: relative; display: flex; }
   .part {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 6px 6px; align-content: space-between;
-    min-height: 86px; padding: 14px 14px 15px; text-align: left;
+    display: flex; flex: 1; min-width: 0; flex-direction: column; justify-content: space-between; gap: 4px;
+    min-height: 104px; padding: 14px 14px 15px; text-align: left;
     background: var(--card); border: 0; border-radius: 18px;
     transition: transform 140ms ease-out, background 140ms ease-out;
   }
   .part:active { transform: scale(.97); background: var(--raised); }
-  .part-name { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; line-height: 1.2; min-width: 0; overflow-wrap: break-word; }
-  .part-when { margin-left: auto; font-size: 13px; color: var(--ink2); white-space: nowrap; }
+  .part-name { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; line-height: 1.2; min-width: 0; padding-right: 32px; overflow-wrap: anywhere; }
+  .part-menu {
+    position: absolute; top: 2px; right: 2px; width: 44px; height: 44px;
+    background: none; border: 0; border-radius: 50%; font-size: 20px; line-height: 1; color: var(--ink2);
+  }
+  .part-menu:active { background: var(--raised); }
+  .part-when { font-size: 13px; color: var(--ink2); white-space: nowrap; }
   .part-when.now { color: var(--ink); font-weight: 600; }
-  .strip { flex: 0 0 100%; display: flex; justify-content: space-between; margin-top: 8px; }
+  .strip { display: flex; justify-content: space-between; margin-top: 6px; }
   .m { display: block; width: 8px; height: 8px; border-radius: 2.5px; background: var(--raised); }
   .m.on { background: var(--col); }
   .m.today { box-shadow: 0 0 0 1px var(--card), 0 0 0 2px rgba(255, 255, 255, 0.5); }
   .add-part {
     display: flex; align-items: center; justify-content: center;
-    min-height: 86px;
+    min-height: 104px;
     background: none; border: 1px dashed rgba(255, 255, 255, 0.24); border-radius: 18px;
     font-size: 15px; font-weight: 600;
     transition: transform 140ms ease-out;
@@ -324,6 +329,17 @@
   }
   .menu-item-danger { color: var(--danger); }
   .menu-cancel { flex: none; width: 100%; margin-top: 4px; }
+  #part-delete { text-align: center; }
+
+  .del-row { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .del-row:first-child { border-top: 0; }
+  .del-text { flex: 1; min-width: 0; }
+  .del-name { font-weight: 600; overflow-wrap: anywhere; }
+  .del-sum { margin-top: 2px; font-size: 13px; color: var(--ink2); }
+  .del-row button {
+    flex-shrink: 0; min-height: 40px; padding: 0 16px;
+    background: var(--raised); border: 0; border-radius: 999px; font-size: 14px; font-weight: 600;
+  }
 
   #toast {
     position: fixed; z-index: 120; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 56px); /* above the sync bar */
@@ -378,6 +394,7 @@
     <h2 data-i18n="startTraining">开始训练</h2>
     <div class="parts" id="parts"></div>
     <div class="home-foot">
+      <button class="link-btn" id="btn-deleted" onclick="openDeleted()" data-i18n="deletedParts">已删除的部位</button>
       <button class="link-btn" id="btn-import" onclick="openImport()" data-i18n="importOld">导入旧 App 数据</button>
     </div>
   </main>
@@ -463,6 +480,28 @@
   </div>
 </div>
 
+<!-- ═══════════════════════════ DELETE A PART ═══════════════════════════ -->
+<div id="part-overlay" class="overlay">
+  <div class="sheet-box">
+    <div class="confirm-title" id="part-sheet-title"></div>
+    <div class="confirm-msg" data-i18n="deletePartMsg"></div>
+    <button class="menu-item menu-item-danger" id="part-delete" onclick="confirmDeletePart()" data-i18n="deletePart">删除这个部位</button>
+    <button class="menu-cancel" style="margin-top:8px" onclick="closePartSheet()" data-i18n="cancel">取消</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════ DELETED PARTS ═══════════════════════════ -->
+<div id="deleted-overlay" class="overlay">
+  <div class="sheet-box">
+    <div class="modal-title" data-i18n="deletedParts">已删除的部位</div>
+    <div class="sheet-hint" data-i18n="deletedHint"></div>
+    <div id="deleted-list"></div>
+    <div class="modal-btns">
+      <button class="modal-confirm" id="deleted-done" onclick="closeDeleted()" data-i18n="done">完成</button>
+    </div>
+  </div>
+</div>
+
 <!-- ═══════════════════════════ DAY SHEET ═══════════════════════════ -->
 <div id="day-overlay" class="overlay">
   <div class="sheet-box">
@@ -537,7 +576,9 @@ const OTHER_COLOR = '#8e8e93';
 // The three parts every install starts with; their colours never move.
 const BUILTIN_PARTS = ['chest', 'shoulders', 'back'];
 
-// state.routines[partId]  { displayName, color, lastTrainedAt, exercises: [{ name, note, sets, part? }] }
+// state.routines[partId]  { displayName, color, lastTrainedAt, exercises: [{ name, note, sets, part? }], archived? }
+//   `archived`: the user deleted the part. It leaves the home page but nothing is erased: its days stay on
+//   the heatmap under its own name and colour, and restoring it brings its exercises back as they were.
 //   `part`: the part the exercise trains, when it isn't the one whose card it sits in.
 // state.partOrder         part ids in the order the home page shows them (user_state is jsonb: key order isn't kept)
 // state.logs[partId]      ['YYYY-MM-DD', ...] days that part was trained; the same day may appear twice (old app taps)
@@ -566,10 +607,11 @@ function writeState() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
 }
 
-// The first colour in the palette no part has, grey once they're all taken.
+// The first colour in the palette no part has, then one only deleted parts have, grey once they're all taken.
 function nextPartColor(routines) {
-  const used = Object.values(routines).map(r => r.color);
-  return PALETTE.find(c => !used.includes(c)) || OTHER_COLOR;
+  const free = parts => PALETTE.find(c => !parts.some(r => r.color === c));
+  const all = Object.values(routines);
+  return free(all) || free(all.filter(r => !r.archived)) || OTHER_COLOR;
 }
 
 // Data saved before parts existed: no colours, no order, no logs. Saved data is taken as it is, so a part
@@ -643,6 +685,16 @@ const STRINGS = {
     partName: '部位名称', partPlaceholder: '比如 小腿',
     partDup: n => `已经有“${n}”了`,
     partAdded: n => `已加部位“${n}”`,
+    ariaPartMenu: n => `${n}：更多`,
+    deletePart: '删除这个部位',
+    deletePartTitle: n => `删除“${n}”？`,
+    deletePartMsg: '只是从首页拿掉。练过的日子、动作、重量和备注都留着，随时能在首页底部“已删除的部位”里恢复。',
+    partDeleted: n => `已删除“${n}”，记录都还在`,
+    deletedParts: '已删除的部位',
+    deletedHint: '恢复后，动作、重量和备注跟删除时一样。',
+    deletedSum: (ex, days) => `${ex} 个动作，练过 ${days} 天`,
+    restore: '恢复', ariaRestore: n => `恢复${n}`,
+    partRestored: n => `已恢复“${n}”`,
     today: '今天', yesterday: '昨天', daysAgo: n => `${n} 天前`, notYet: '还没练', inProgress: '进行中',
     monthLabel: m => `${m + 1}月`,
     dayLabel: (m, d) => `${m + 1} 月 ${d} 日`,
@@ -728,6 +780,16 @@ const STRINGS = {
     partName: 'Part name', partPlaceholder: 'e.g. Calves',
     partDup: n => `“${n}” already exists`,
     partAdded: n => `Added “${n}”`,
+    ariaPartMenu: n => `${n}: more`,
+    deletePart: 'Delete this part',
+    deletePartTitle: n => `Delete “${n}”?`,
+    deletePartMsg: 'It only leaves the home page. Its days, exercises, weights and notes are kept, and you can bring it back from “Deleted parts” at the bottom of the home page.',
+    partDeleted: n => `Deleted “${n}”. Its records are kept`,
+    deletedParts: 'Deleted parts',
+    deletedHint: 'Restoring brings back its exercises, weights and notes as they were.',
+    deletedSum: (ex, days) => `${ex} ${ex === 1 ? 'exercise' : 'exercises'}, trained ${days} ${days === 1 ? 'day' : 'days'}`,
+    restore: 'Restore', ariaRestore: n => `Restore ${n}`,
+    partRestored: n => `Restored “${n}”`,
     today: 'Today', yesterday: 'Yesterday', daysAgo: n => `${n}d ago`, notYet: 'Not yet', inProgress: 'In progress',
     monthLabel: m => ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m],
     dayLabel: (m, d) => `${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m]} ${d}`,
@@ -854,7 +916,7 @@ function render() {
   const workout = document.getElementById('page-workout');
 
   endStaleSession();
-  if (Object.prototype.hasOwnProperty.call(state.routines, hash)) {
+  if (partIds().includes(hash)) {
     if (!enterRoutine(hash)) { goHome(); return; }
     home.style.display = 'none';
     workout.style.display = 'block';
@@ -882,9 +944,12 @@ let pendingLit = null; // parts just checked in: their tiles spring in once the 
 const keyHtml = c => `<i class="key" style="--col:${c}" data-color="${c}"></i>`;
 const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-function partIds() { return state.partOrder.filter(id => state.routines[id]); }
+function allPartIds() { return state.partOrder.filter(id => state.routines[id]); }
+const isArchived = id => !!(state.routines[id] || {}).archived;
+function partIds() { return allPartIds().filter(id => !isArchived(id)); }     // the ones on the home page
+function deletedPartIds() { return allPartIds().filter(isArchived); }
 function partColor(id) { return (state.routines[id] || {}).color || OTHER_COLOR; }
-function partsOn(iso) { return partIds().filter(id => (state.logs[id] || []).includes(iso)); }
+function partsOn(iso) { return allPartIds().filter(id => (state.logs[id] || []).includes(iso)); }
 
 // Diagonal bands of equal area: a corner triangle cut at t along the diagonal covers 2t².
 function bandEdge(area) { return area < 0.5 ? Math.sqrt(area / 2) : 1 - Math.sqrt((1 - area) / 2); }
@@ -1014,7 +1079,16 @@ function renderParts(todayIso) {
       `<span class="part-when${when.now ? ' now' : ''}">${esc(when.text)}</span>` +
       `<span class="strip" aria-hidden="true">${strip}</span>`;
     b.onclick = () => navigate(id);
-    box.appendChild(b);
+    const menu = document.createElement('button');
+    menu.type = 'button';
+    menu.className = 'part-menu';
+    menu.setAttribute('aria-label', t('ariaPartMenu', routineName(id)));
+    menu.textContent = '⋯';
+    menu.onclick = () => openPartSheet(id);
+    const wrap = document.createElement('div');
+    wrap.className = 'part-wrap';
+    wrap.append(b, menu);
+    box.appendChild(wrap);
   });
   const add = document.createElement('button');
   add.type = 'button';
@@ -1023,6 +1097,7 @@ function renderParts(todayIso) {
   add.textContent = t('addPart');
   add.onclick = openAddPart;
   box.appendChild(add);
+  document.getElementById('btn-deleted').style.display = deletedPartIds().length ? '' : 'none';
 }
 
 function renderHome() {
@@ -1060,9 +1135,12 @@ function overlayClosesOnOutsideTap(id, close) {
 
 // ───── a day: add or remove a check-in by hand ─────
 let dayIso = null;
+let dayParts = []; // parts offered for that day: the home page's, plus deleted ones it was lit with when it opened
 
 function openDay(iso) {
   dayIso = iso;
+  const lit = partsOn(iso);
+  dayParts = allPartIds().filter(id => !isArchived(id) || lit.includes(id));
   drawDay();
   document.getElementById('day-overlay').classList.add('open');
   loadHistory();
@@ -1079,7 +1157,7 @@ function drawDay() {
   document.getElementById('day-hint').textContent = t(partsOn(dayIso).length ? 'dayOn' : 'dayOff');
   const box = document.getElementById('day-chips');
   box.innerHTML = '';
-  partIds().forEach(id => {
+  dayParts.forEach(id => {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'chip';
@@ -1146,10 +1224,10 @@ function toggleDayPart(id) {
 }
 
 // ───── adding a part ─────
-// A part is found by the name it shows, in either language.
+// A part is found by the name it shows, in either language, deleted ones too.
 function findPartByName(name) {
   const want = name.trim().toLowerCase();
-  return partIds().find(id => [
+  return allPartIds().find(id => [
     state.routines[id].displayName, STRINGS.zh.routines[id], STRINGS.en.routines[id]
   ].some(n => n && n.toLowerCase() === want));
 }
@@ -1176,7 +1254,13 @@ function closeAddPart() {
 function confirmAddPart() {
   const name = document.getElementById('part-name').value.trim();
   if (!name) return;
-  if (findPartByName(name)) {
+  const existing = findPartByName(name);
+  if (existing && isArchived(existing)) {
+    closeAddPart();
+    restorePart(existing);
+    return;
+  }
+  if (existing) {
     document.getElementById('part-error').textContent = t('partDup', name);
     return;
   }
@@ -1187,12 +1271,77 @@ function confirmAddPart() {
   toast(t('partAdded', name));
 }
 
+// ───── deleting a part, and getting it back ─────
+let sheetPart = null;
+
+function openPartSheet(id) {
+  sheetPart = id;
+  document.getElementById('part-sheet-title').textContent = t('deletePartTitle', routineName(id));
+  document.getElementById('part-overlay').classList.add('open');
+}
+
+function closePartSheet() {
+  sheetPart = null;
+  document.getElementById('part-overlay').classList.remove('open');
+}
+
+function confirmDeletePart() {
+  const id = sheetPart;
+  closePartSheet();
+  if (!id || !state.routines[id]) return;
+  // Its workout is still going: save it like any other before the card goes away.
+  if (state.activeSession && state.activeSession.routineKey === id) finishSession();
+  state.routines[id].archived = true;
+  save();
+  renderHome();
+  toast(t('partDeleted', routineName(id)));
+}
+
+function restorePart(id) {
+  delete state.routines[id].archived;
+  save();
+  renderHome();
+  toast(t('partRestored', routineName(id)));
+}
+
+function openDeleted() {
+  drawDeleted();
+  document.getElementById('deleted-overlay').classList.add('open');
+}
+
+function closeDeleted() {
+  document.getElementById('deleted-overlay').classList.remove('open');
+}
+
+function drawDeleted() {
+  const box = document.getElementById('deleted-list');
+  box.innerHTML = '';
+  deletedPartIds().forEach(id => {
+    const row = document.createElement('div');
+    row.className = 'del-row';
+    row.innerHTML = `${keyHtml(partColor(id))}<div class="del-text"><div class="del-name">${esc(routineName(id))}</div>` +
+      `<div class="del-sum">${esc(t('deletedSum', state.routines[id].exercises.length, new Set(state.logs[id] || []).size))}</div></div>`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = t('restore');
+    btn.setAttribute('aria-label', t('ariaRestore', routineName(id)));
+    btn.onclick = () => {
+      restorePart(id);
+      if (deletedPartIds().length) drawDeleted(); else closeDeleted();
+    };
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+}
+
 document.getElementById('part-name').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); confirmAddPart(); }
 });
 overlayClosesOnOutsideTap('day-overlay', closeDay);
 overlayClosesOnOutsideTap('addpart-overlay', closeAddPart);
 overlayClosesOnOutsideTap('import-overlay', closeImport);
+overlayClosesOnOutsideTap('part-overlay', closePartSheet);
+overlayClosesOnOutsideTap('deleted-overlay', closeDeleted);
 
 // ───── bringing over the old Gym Log app's data ─────
 // The old app lived at another address, so its data can't be read from here: it copies everything as text
@@ -1931,9 +2080,9 @@ function finishSession() {
   return checkedIn;
 }
 
-// The part an exercise trains: the one it was given, else the part whose card it sits in.
+// The part an exercise trains: the one it was given (unless that was deleted), else the part whose card it sits in.
 function exercisePart(ex, routineKey) {
-  return ex.part && state.routines[ex.part] ? ex.part : routineKey;
+  return ex.part && state.routines[ex.part] && !isArchived(ex.part) ? ex.part : routineKey;
 }
 
 // Parts with an exercise whose every set is done, in exercise order. Only these count as trained.

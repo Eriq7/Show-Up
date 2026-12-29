@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { Phone, HOUR } from './phone.mjs';
+import { Phone, HOUR, MINUTE } from './phone.mjs';
 
 const EMAIL = 'eric@example.com';
 const PASSWORD = 'squat-rack';
@@ -383,4 +383,141 @@ test('parts saved without an order show chest, shoulders, back, as the cloud sto
   });
 
   assert.deepEqual((await phone.launch()).partCards, ['胸', '肩', '背']);
+});
+
+// ───── deleting a part ─────
+
+// A phone with one finished chest workout: 卧推, 3 sets of 60×12, with a note.
+async function trainedChest(cloud) {
+  const phone = newPhone(cloud);
+  const app = await phone.launch();
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 3);
+  for (let i = 0; i < 3; i++) { app.editCell(0, i, 'weight', 60); app.editCell(0, i, 'reps', 12); }
+  app.writeNote(0, '座椅 4 档');
+  app.completeSets(0, 3);
+  phone.advance(HOUR);
+  await app.endWorkout();
+  return { phone, app };
+}
+
+test('a deleted part leaves the home page for good, and every day it was trained stays', async () => {
+  const phone = newPhone();
+  let app = await phone.launch();
+  await app.register(EMAIL, PASSWORD);
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 1);
+  app.editCell(0, 0, 'weight', 60);
+  app.editCell(0, 0, 'reps', 12);
+  app.completeSets(0, 1);
+  phone.advance(HOUR);
+  await app.endWorkout();
+  app.deletePart('胸');
+  await phone.settle();
+
+  app = await phone.launch();
+  assert.deepEqual(
+    { cards: app.partCards, deleted: app.deletedParts, today: app.heat(TODAY), training: await app.dayTraining(TODAY) },
+    { cards: ['肩', '背'], deleted: ['胸'], today: ['胸'],
+      training: [{ part: '胸', exercises: [{ name: '卧推', sets: '60×12', note: '' }] }] });
+});
+
+test('restoring a deleted part brings back its exercises, weights and notes', async () => {
+  const { phone, app } = await trainedChest();
+  app.deletePart('胸');
+  const again = await phone.launch();
+  again.restorePart('胸');
+
+  assert.deepEqual({ cards: again.partCards, deleted: again.deletedParts }, { cards: ['胸', '肩', '背'], deleted: [] });
+  await again.openRoutine('胸');
+  assert.deepEqual({ weights: again.weights(0), note: again.note(0) }, { weights: [60, 60, 60], note: '座椅 4 档' });
+});
+
+test('adding a part with a deleted part’s name brings the old one back', async () => {
+  const { app } = await trainedChest();
+  app.deletePart('胸');
+  app.addPart('胸');
+
+  assert.deepEqual({ cards: app.partCards, deleted: app.deletedParts }, { cards: ['胸', '肩', '背'], deleted: [] });
+  await app.openRoutine('胸');
+  assert.deepEqual(app.weights(0), [60, 60, 60]);
+});
+
+test('deleting the part being trained saves that workout first', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  await app.register(EMAIL, PASSWORD);
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 1);
+  app.completeSets(0, 1);
+  phone.advance(HOUR);
+  await app.goHome();
+  app.deletePart('胸');
+  await phone.settle();
+
+  assert.deepEqual(
+    { today: app.heat(TODAY), history: (await app.dayTraining(TODAY)).map(w => w.exercises[0].name) },
+    { today: ['胸'], history: ['卧推'] });
+  await app.openRoutine('背');
+  assert.deepEqual({ page: app.page, dialogs: phone.dialogs }, { page: 'workout', dialogs: [] });
+});
+
+test('a deleted part can’t be picked for a new exercise', async () => {
+  const app = await newPhone().launch();
+  app.deletePart('肩');
+  await app.openRoutine('胸');
+
+  assert.deepEqual(app.partChoices, ['胸', '背']);
+});
+
+test('an exercise whose part was deleted lights the card it’s in', async () => {
+  const app = await newPhone().launch();
+  await app.openRoutine('胸');
+  app.addExercise('侧平举', 1, '肩');
+  await app.endWorkout();
+  app.deletePart('肩');
+  await app.openRoutine('胸');
+  app.completeSets(0, 1);
+  await app.endWorkout();
+
+  assert.deepEqual(app.heat(TODAY), ['胸']);
+});
+
+test('tapping a deleted part off a day by mistake can be undone in the same sheet', async () => {
+  const { app } = await trainedChest();
+  app.deletePart('胸');
+  app.$(`#heat [data-iso="${TODAY}"]`).click();
+  const chip = () => [...app.doc.querySelectorAll('#day-chips .chip')].find(c => c.textContent === '胸');
+  chip().click();
+  const off = app.heat(TODAY);
+  chip().click();
+
+  assert.deepEqual({ off, on: app.heat(TODAY) }, { off: [], on: ['胸'] });
+});
+
+test('once every colour is taken, a new part reuses a deleted part’s colour instead of grey', async () => {
+  const app = await newPhone().launch();
+  ['腿', '腹', '臂', '颈'].forEach(n => app.addPart(n));
+  const red = app.partColor('胸');
+  app.deletePart('胸');
+  app.addPart('Push');
+
+  assert.equal(app.partColor('Push'), red);
+});
+
+test('a part deleted on one phone is deleted on the other, with its data', async () => {
+  const { phone, app } = await trainedChest();
+  await app.register(EMAIL, PASSWORD);
+  const other = newPhone(phone.cloud);
+  const b = await other.launch();
+  await b.signIn(EMAIL, PASSWORD);
+  phone.advance(MINUTE); // the other phone tells a change by its time
+  app.deletePart('胸');
+  await phone.settle();
+  const again = await other.launch();
+
+  assert.deepEqual({ cards: again.partCards, today: again.heat(TODAY) }, { cards: ['肩', '背'], today: ['胸'] });
+  again.restorePart('胸');
+  await again.openRoutine('胸');
+  assert.deepEqual(again.weights(0), [60, 60, 60]);
 });
