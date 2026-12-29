@@ -183,26 +183,24 @@ class App {
 
   get hasBacklog() { return !!this.$('#btn-backlog'); }
 
-  // Opens the Backlog card and reads it: [{ part, exercises: [{ name, sets, note }] }].
+  // Opens the Backlog card and reads it: [{ name, sets, note }]. [] when there is no card.
   get backlog() {
+    if (!this.hasBacklog) return [];
     this.$('#btn-backlog').click();
     const text = el => el ? el.textContent : '';
-    const parts = [...this.doc.querySelectorAll('#backlog-list .bl-part')].map(p => ({
-      part: text(p.querySelector('.bl-name')),
-      exercises: [...p.querySelectorAll('.h-ex')].map(e => ({
-        name: text(e.querySelector('.h-name')), sets: text(e.querySelector('.h-sets')), note: text(e.querySelector('.h-note')),
-      })),
+    const list = [...this.doc.querySelectorAll('#backlog-list .h-ex')].map(e => ({
+      name: text(e.querySelector('.h-name')), sets: text(e.querySelector('.h-sets')), note: text(e.querySelector('.h-note')),
     }));
     this.$('#backlog-done').click();
-    return parts;
+    return list;
   }
 
-  get backlogParts() { return this.hasBacklog ? this.backlog.map(p => p.part) : []; }
-
-  restorePart(name) {
+  // Backlog → the exercise's add button → the part it goes into.
+  pickUp(name, part) {
     this.$('#btn-backlog').click();
-    [...this.doc.querySelectorAll('#backlog-list .bl-part')]
-      .find(p => p.querySelector('.bl-name').textContent === name).querySelector('button').click();
+    const row = () => [...this.doc.querySelectorAll('#backlog-list .h-ex')].find(e => e.querySelector('.h-name').textContent === name);
+    row().querySelector('.bl-add').click();
+    [...row().querySelectorAll('.chip')].find(c => c.textContent === part).click();
     if (this.$('#backlog-overlay').classList.contains('open')) this.$('#backlog-done').click();
   }
 

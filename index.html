@@ -331,12 +331,11 @@
   .menu-cancel { flex: none; width: 100%; margin-top: 4px; }
   #part-delete { text-align: center; }
 
-  .bl-part { padding: 16px 0; border-top: 1px solid var(--line); }
-  .bl-part:first-child { border-top: 0; padding-top: 0; }
-  .bl-head { display: flex; align-items: center; gap: 10px; }
-  .bl-text { flex: 1; min-width: 0; }
-  .bl-name { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
-  .bl-sum { margin-top: 2px; font-size: 13px; color: var(--ink2); }
+  #backlog-list .h-ex { margin: 0; padding: 14px 0; border-top: 1px solid var(--line); }
+  #backlog-list .h-ex:first-child { border-top: 0; padding-top: 0; }
+  .bl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .bl-head .h-name { padding-top: 6px; min-width: 0; }
+  .bl-pick { margin: 10px 0 12px; }
   #backlog-overlay .sheet-box { padding-bottom: 0; } /* the pinned button below brings its own */
   .bl-foot {
     position: sticky; bottom: 0; z-index: 1;
@@ -344,7 +343,7 @@
     padding: 12px 16px max(20px, env(safe-area-inset-bottom));
     background: var(--card);
   }
-  .bl-head button {
+  .bl-add {
     flex-shrink: 0; min-height: 40px; padding: 0 16px;
     background: var(--raised); border: 0; border-radius: 999px; font-size: 14px; font-weight: 600;
   }
@@ -584,9 +583,10 @@ const OTHER_COLOR = '#8e8e93';
 const BUILTIN_PARTS = ['chest', 'shoulders', 'back'];
 
 // state.routines[partId]  { displayName, color, lastTrainedAt, exercises: [{ name, note, sets, part? }], archived? }
-//   `archived`: the user deleted the part. Its card goes into the Backlog but nothing is erased: its days
-//   stay on the heatmap under its own name and colour, and restoring it brings its exercises back as they were.
+//   `archived`: the user deleted the part. Its exercises move to the backlog; the rest stays, because its days
+//   are still on the heatmap under its own name and colour.
 //   `part`: the part the exercise trains, when it isn't the one whose card it sits in.
+// state.backlog           [{ name, note, sets, part? }] exercises in no part, kept to look at or pick up again
 // state.partOrder         part ids in the order the home page shows them (user_state is jsonb: key order isn't kept)
 // state.logs[partId]      ['YYYY-MM-DD', ...] days that part was trained; the same day may appear twice (old app taps)
 function defaultState() {
@@ -598,6 +598,7 @@ function defaultState() {
     },
     partOrder: ['chest', 'shoulders', 'back'],
     logs: {},
+    backlog: [],
     activeSession: null
   };
 }
@@ -627,6 +628,9 @@ function withDefaults(parsed) {
   const s = { ...defaultState(), ...parsed };
   s.routines = parsed.routines || defaultState().routines;
   s.logs = parsed.logs || {};
+  s.backlog = [...(parsed.backlog || [])];
+  // The first version of deleting (December 29, 2026) left the exercises inside the deleted part.
+  Object.values(s.routines).filter(r => r.archived).forEach(r => { s.backlog.push(...r.exercises); r.exercises = []; });
   const keys = Object.keys(s.routines);
   const saved = (parsed.partOrder || []).filter(k => s.routines[k]);
   // Without a saved order (jsonb sorts keys by length, then alphabet): the starting parts in their own order, then the rest.
@@ -651,6 +655,7 @@ function load() {
 function isEmpty(s) {
   return !s.activeSession &&
     Object.values(s.routines).every(r => !r.exercises.length) &&
+    !(s.backlog || []).length &&
     Object.keys(s.routines).every(k => BUILTIN_PARTS.includes(k)) &&
     !Object.values(s.logs || {}).some(days => days.length);
 }
@@ -695,13 +700,13 @@ const STRINGS = {
     ariaPartMenu: n => `${n}：更多`,
     deletePart: '删除这个部位',
     deletePartTitle: n => `删除“${n}”？`,
-    deletePartMsg: '它会放进首页的 Backlog。练过的日子、动作、重量和备注都留着，随时能打开看，也能恢复。',
-    partDeleted: n => `“${n}”已放进 Backlog`,
+    deletePartMsg: '里面的动作会放进 Backlog，重量和备注都在，随时能拿出来接着练。练过的日子在热力图上照样亮。',
+    partDeleted: n => `已删除“${n}”`,
     backlog: 'Backlog',
-    backlogHint: '以前的部位和动作，留着参考。看这里不会开始训练。',
-    backlogSum: (parts, ex) => `${parts} 个部位，${ex} 个动作`,
-    trainedDays: days => `练过 ${days} 天`,
-    restore: '恢复', ariaRestore: n => `恢复${n}`,
+    backlogHint: '现在不练的动作，留着参考。看这里不会开始训练。',
+    backlogSum: n => `${n} 个动作`,
+    pickUp: '拿出来练', ariaPickUp: n => `拿出来练：${n}`,
+    pickedUp: n => `已放到“${n}”最后`,
     partRestored: n => `已恢复“${n}”`,
     today: '今天', yesterday: '昨天', daysAgo: n => `${n} 天前`, notYet: '还没练', inProgress: '进行中',
     monthLabel: m => `${m + 1}月`,
@@ -791,13 +796,13 @@ const STRINGS = {
     ariaPartMenu: n => `${n}: more`,
     deletePart: 'Delete this part',
     deletePartTitle: n => `Delete “${n}”?`,
-    deletePartMsg: 'It moves to the Backlog on the home page. Its days, exercises, weights and notes are kept: look at them there any time, or bring it back.',
-    partDeleted: n => `“${n}” moved to Backlog`,
+    deletePartMsg: 'Its exercises move to the Backlog with their weights and notes, ready to pick up again. The days you trained it stay on the heatmap.',
+    partDeleted: n => `Deleted “${n}”`,
     backlog: 'Backlog',
-    backlogHint: "Parts and exercises you put away. Looking here doesn't start a workout.",
-    backlogSum: (parts, ex) => `${parts} ${parts === 1 ? 'part' : 'parts'}, ${ex} ${ex === 1 ? 'exercise' : 'exercises'}`,
-    trainedDays: days => `Trained ${days} ${days === 1 ? 'day' : 'days'}`,
-    restore: 'Restore', ariaRestore: n => `Restore ${n}`,
+    backlogHint: "Exercises you're not doing now. Looking here doesn't start a workout.",
+    backlogSum: n => n === 1 ? '1 exercise' : `${n} exercises`,
+    pickUp: 'Pick up', ariaPickUp: n => `Pick up ${n}`,
+    pickedUp: n => `Added to the end of “${n}”`,
     partRestored: n => `Restored “${n}”`,
     today: 'Today', yesterday: 'Yesterday', daysAgo: n => `${n}d ago`, notYet: 'Not yet', inProgress: 'In progress',
     monthLabel: m => ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m],
@@ -956,7 +961,6 @@ const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-
 function allPartIds() { return state.partOrder.filter(id => state.routines[id]); }
 const isArchived = id => !!(state.routines[id] || {}).archived;
 function partIds() { return allPartIds().filter(id => !isArchived(id)); }     // the ones on the home page
-function deletedPartIds() { return allPartIds().filter(isArchived); }
 function partColor(id) { return (state.routines[id] || {}).color || OTHER_COLOR; }
 function partsOn(iso) { return allPartIds().filter(id => (state.logs[id] || []).includes(iso)); }
 
@@ -1099,14 +1103,13 @@ function renderParts(todayIso) {
     wrap.append(b, menu);
     box.appendChild(wrap);
   });
-  const gone = deletedPartIds();
-  if (gone.length) {
+  if (state.backlog.length) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'part';
     b.id = 'btn-backlog';
     b.innerHTML = `<span class="part-name">${esc(t('backlog'))}</span>` +
-      `<span class="part-when">${esc(t('backlogSum', gone.length, gone.reduce((n, id) => n + state.routines[id].exercises.length, 0)))}</span>`;
+      `<span class="part-when">${esc(t('backlogSum', state.backlog.length))}</span>`;
     b.onclick = openBacklog;
     const wrap = document.createElement('div');
     wrap.className = 'part-wrap';
@@ -1211,12 +1214,10 @@ function dayWorkouts(iso) {
     .sort((a, b) => a.startedAt - b.startedAt);
 }
 
-// Exercises to read, not to do: name, weight×reps of every set, note.
-function exerciseList(exercises) {
-  return exercises.map(ex =>
-    `<div class="h-ex"><div class="h-name">${esc(ex.name)}</div>` +
-    `<div class="h-sets">${ex.sets.map(x => `${x.weight || 0}×${x.reps || 0}`).join('  ')}</div>` +
-    (ex.note ? `<div class="h-note">${esc(ex.note)}</div>` : '') + `</div>`).join('');
+// An exercise to read, not to do: weight×reps of every set, and the note.
+function exerciseDetail(ex) {
+  return `<div class="h-sets">${ex.sets.map(x => `${x.weight || 0}×${x.reps || 0}`).join('  ')}</div>` +
+    (ex.note ? `<div class="h-note">${esc(ex.note)}</div>` : '');
 }
 
 function drawHistory() {
@@ -1235,7 +1236,7 @@ function drawHistory() {
     el.className = 'h-work';
     el.innerHTML = `<div class="h-title">${keyHtml(partColor(w.routineKey))}${esc(routineName(w.routineKey))}` +
       `<span class="h-time">${pad2(time.getHours())}:${pad2(time.getMinutes())}</span></div>` +
-      exerciseList(w.exercises);
+      w.exercises.map(ex => `<div class="h-ex"><div class="h-name">${esc(ex.name)}</div>${exerciseDetail(ex)}</div>`).join('');
     box.appendChild(el);
   });
 }
@@ -1318,7 +1319,10 @@ function confirmDeletePart() {
   if (!id || !state.routines[id]) return;
   // Its workout is still going: save it like any other before the card goes away.
   if (state.activeSession && state.activeSession.routineKey === id) finishSession();
-  state.routines[id].archived = true;
+  const part = state.routines[id];
+  part.archived = true;
+  state.backlog.push(...part.exercises);
+  part.exercises = [];
   save();
   renderHome();
   toast(t('partDeleted', routineName(id)));
@@ -1331,9 +1335,12 @@ function restorePart(id) {
   toast(t('partRestored', routineName(id)));
 }
 
-// ───── the Backlog: everything deleted parts held, to look at ─────
+// ───── the Backlog: exercises in no part, to look at or pick up again ─────
 // Only a sheet to read. Opening a part's card starts a workout, and looking something up mustn't.
+let picking = null; // index of the exercise whose parts to choose from are showing
+
 function openBacklog() {
+  picking = null;
   drawBacklog();
   document.getElementById('backlog-overlay').classList.add('open');
   document.querySelector('#backlog-overlay .sheet-box').scrollTop = 0;
@@ -1346,23 +1353,53 @@ function closeBacklog() {
 function drawBacklog() {
   const box = document.getElementById('backlog-list');
   box.innerHTML = '';
-  deletedPartIds().forEach(id => {
+  state.backlog.forEach((ex, i) => {
     const el = document.createElement('div');
-    el.className = 'bl-part';
-    el.innerHTML = `<div class="bl-head">${keyHtml(partColor(id))}<div class="bl-text"><div class="bl-name">${esc(routineName(id))}</div>` +
-      `<div class="bl-sum">${esc(t('trainedDays', new Set(state.logs[id] || []).size))}</div></div></div>` +
-      exerciseList(state.routines[id].exercises);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = t('restore');
-    btn.setAttribute('aria-label', t('ariaRestore', routineName(id)));
-    btn.onclick = () => {
-      restorePart(id);
-      if (deletedPartIds().length) drawBacklog(); else closeBacklog();
-    };
-    el.querySelector('.bl-head').appendChild(btn);
+    el.className = 'h-ex';
+    el.innerHTML = `<div class="bl-head"><div class="h-name">${esc(ex.name)}</div></div>` + exerciseDetail(ex);
+    if (partIds().length) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bl-add';
+      btn.textContent = t('pickUp');
+      btn.setAttribute('aria-label', t('ariaPickUp', ex.name));
+      btn.setAttribute('aria-expanded', String(picking === i));
+      btn.onclick = () => { picking = picking === i ? null : i; drawBacklog(); };
+      el.querySelector('.bl-head').appendChild(btn);
+    }
+    if (picking === i) {
+      const chips = document.createElement('div');
+      chips.className = 'chips bl-pick';
+      partIds().forEach(id => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip';
+        chip.innerHTML = `${keyHtml(partColor(id))}${esc(routineName(id))}`;
+        chip.onclick = () => pickUp(i, id);
+        chips.appendChild(chip);
+      });
+      el.querySelector('.bl-head').after(chips);
+    }
     box.appendChild(el);
   });
+}
+
+// Moves an exercise out of the Backlog to the end of a part. If that part is being trained it joins the
+// workout, which becomes the part's exercises when it ends.
+function pickUp(i, id) {
+  const [ex] = state.backlog.splice(i, 1);
+  const ses = state.activeSession;
+  if (ses && ses.routineKey === id) {
+    ses.currentSetCursors[ses.exercises.length] = 0;
+    ses.exercises.push(toSessionExercise(ex));
+  } else {
+    state.routines[id].exercises.push(ex);
+  }
+  picking = null;
+  save();
+  renderHome();
+  if (state.backlog.length) drawBacklog(); else closeBacklog();
+  toast(t('pickedUp', routineName(id)));
 }
 
 document.getElementById('part-name').addEventListener('keydown', e => {
@@ -1466,6 +1503,20 @@ function isMasked(set) {
   return !!set.prev && !set.revealed;
 }
 
+// A part's exercise as it's worked through: last time's numbers to start from, rest times kept.
+function toSessionExercise(ex) {
+  return {
+    name: ex.name,
+    ...(ex.part ? { part: ex.part } : {}),
+    note: ex.note || '',
+    sets: ex.sets.map(s => withPrev({
+      weight: s.weight || 0,
+      reps: s.reps || 0,
+      restSeconds: s.restSeconds ?? null
+    }))
+  };
+}
+
 // Returns false if the user chose to keep the other routine's workout going.
 function enterRoutine(routineKey) {
   const ses = state.activeSession;
@@ -1479,17 +1530,7 @@ function enterRoutine(routineKey) {
   }
 
   const routine = state.routines[routineKey];
-  const templateExercises = JSON.parse(JSON.stringify(routine.exercises));
-  const sessionExercises = templateExercises.map(ex => ({
-    name: ex.name,
-    ...(ex.part ? { part: ex.part } : {}),
-    note: ex.note || '',
-    sets: ex.sets.map(s => withPrev({
-      weight: s.weight || 0,
-      reps: s.reps || 0,
-      restSeconds: s.restSeconds ?? null
-    }))
-  }));
+  const sessionExercises = routine.exercises.map(toSessionExercise);
 
   state.activeSession = {
     routineKey,

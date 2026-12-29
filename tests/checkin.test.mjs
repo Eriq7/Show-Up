@@ -417,30 +417,51 @@ test('a deleted part leaves the home page for good, and every day it was trained
 
   app = await phone.launch();
   assert.deepEqual(
-    { cards: app.partCards, deleted: app.backlogParts, today: app.heat(TODAY), training: await app.dayTraining(TODAY) },
-    { cards: ['肩', '背'], deleted: ['胸'], today: ['胸'],
+    { cards: app.partCards, backlog: app.backlog.map(e => e.name), today: app.heat(TODAY), training: await app.dayTraining(TODAY) },
+    { cards: ['肩', '背'], backlog: ['卧推'], today: ['胸'],
       training: [{ part: '胸', exercises: [{ name: '卧推', sets: '60×12', note: '' }] }] });
 });
 
-test('restoring a deleted part brings back its exercises, weights and notes', async () => {
+test('an exercise picked up from the Backlog moves into the part chosen, with its weights and note', async () => {
   const { phone, app } = await trainedChest();
   app.deletePart('胸');
+  app.pickUp('卧推', '背');
   const again = await phone.launch();
-  again.restorePart('胸');
 
-  assert.deepEqual({ cards: again.partCards, deleted: again.backlogParts }, { cards: ['胸', '肩', '背'], deleted: [] });
-  await again.openRoutine('胸');
+  assert.equal(again.hasBacklog, false);
+  await again.openRoutine('背');
   assert.deepEqual({ weights: again.weights(0), note: again.note(0) }, { weights: [60, 60, 60], note: '座椅 4 档' });
 });
 
-test('adding a part with a deleted part’s name brings the old one back', async () => {
+test('an exercise picked up into the part being trained joins that workout and is there next time', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 1);
+  app.editCell(0, 0, 'weight', 60);
+  await app.endWorkout();
+  app.deletePart('胸');
+  await app.openRoutine('背');
+  app.addExercise('划船', 1);
+  await app.goHome();
+  app.pickUp('卧推', '背');
+  await app.openRoutine('背');
+  const during = app.weights(1);
+  app.completeSets(1, 1);
+  await app.endWorkout();
+  await app.openRoutine('背');
+
+  assert.deepEqual({ during, next: app.weights(1), today: app.heat(TODAY) }, { during: [60], next: [60], today: ['背'] });
+});
+
+test('adding a part with a deleted part’s name brings its days back', async () => {
   const { app } = await trainedChest();
   app.deletePart('胸');
   app.addPart('胸');
 
-  assert.deepEqual({ cards: app.partCards, deleted: app.backlogParts }, { cards: ['胸', '肩', '背'], deleted: [] });
-  await app.openRoutine('胸');
-  assert.deepEqual(app.weights(0), [60, 60, 60]);
+  assert.deepEqual(
+    { cards: app.partCards, lit: app.litToday('胸'), backlog: app.backlog.map(e => e.name) },
+    { cards: ['胸', '肩', '背'], lit: true, backlog: ['卧推'] });
 });
 
 test('deleting the part being trained saves that workout first', async () => {
@@ -517,29 +538,71 @@ test('a part deleted on one phone is deleted on the other, with its data', async
   const again = await other.launch();
 
   assert.deepEqual({ cards: again.partCards, today: again.heat(TODAY) }, { cards: ['肩', '背'], today: ['胸'] });
-  again.restorePart('胸');
-  await again.openRoutine('胸');
+  again.pickUp('卧推', '背');
+  await again.openRoutine('背');
   assert.deepEqual(again.weights(0), [60, 60, 60]);
 });
 
-test('the Backlog card shows everything a deleted part held, and is only there when something was deleted', async () => {
+test('the Backlog is one plain list of the deleted parts’ exercises, and only there when it has some', async () => {
   const { app } = await trainedChest();
+  await app.openRoutine('背');
+  app.addExercise('划船', 1);
+  await app.endWorkout();
+  app.deletePart('肩'); // no exercises
   const before = app.hasBacklog;
   app.deletePart('胸');
-  app.deletePart('肩');
+  app.deletePart('背');
 
   assert.deepEqual({ before, cards: app.partCards, backlog: app.backlog }, {
-    before: false, cards: ['背'],
+    before: false, cards: [],
     backlog: [
-      { part: '胸', exercises: [{ name: '卧推', sets: '60×12  60×12  60×12', note: '座椅 4 档' }] },
-      { part: '肩', exercises: [] },
+      { name: '卧推', sets: '60×12  60×12  60×12', note: '座椅 4 档' },
+      { name: '划船', sets: '0×0', note: '' },
     ] });
+});
+
+test('exercises a part was deleted with before the Backlog was a list are in it too', async () => {
+  const phone = newPhone();
+  const part = (displayName, exercises, archived) => ({ displayName, color: '#c03809', lastTrainedAt: null, exercises, ...(archived ? { archived } : {}) });
+  phone.disk['showup:state'] = JSON.stringify({
+    routines: {
+      chest: part('胸', [{ name: '卧推', note: '', sets: [{ weight: 60, reps: 12, restSeconds: null }] }], true),
+      back: part('背', []),
+    },
+    partOrder: ['chest', 'back'], logs: { chest: [TODAY] }, activeSession: null,
+  });
+  const app = await phone.launch();
+
+  assert.deepEqual({ cards: app.partCards, backlog: app.backlog.map(e => e.name), today: app.heat(TODAY) }, { cards: ['背'], backlog: ['卧推'], today: ['胸'] });
+});
+
+test('a phone with nothing but a Backlog keeps it when signing in to an account with older data', async () => {
+  const a = newPhone();
+  const appA = await a.launch();
+  await appA.register(EMAIL, PASSWORD);
+  await appA.openRoutine('背');
+  appA.addExercise('划船', 1);
+  await appA.endWorkout();
+
+  const b = newPhone(a.cloud);
+  b.advance(HOUR);
+  const appB = await b.launch();
+  await appB.openRoutine('胸');
+  appB.addExercise('卧推', 1);
+  await appB.endWorkout();
+  appB.deletePart('胸');
+  await appB.signIn(EMAIL, PASSWORD);
+
+  assert.deepEqual(appB.backlog.map(e => e.name), ['卧推']);
 });
 
 test('looking at the Backlog in the middle of a workout neither ends it nor starts another', async () => {
   const phone = newPhone();
   const app = await phone.launch();
   await app.register(EMAIL, PASSWORD);
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 1);
+  await app.endWorkout();
   app.deletePart('胸');
   await app.openRoutine('背');
   app.addExercise('划船', 2);
