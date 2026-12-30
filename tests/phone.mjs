@@ -144,6 +144,12 @@ class App {
     return cell.dataset.parts ? cell.dataset.parts.split('|') : [];
   }
 
+  // The fill of a day on the heatmap: a colour as '#rrggbb', or '' for an unlit day.
+  heatColor(iso) {
+    const rgb = this.$(`#heat [data-iso="${iso}"]`).style.background.match(/\d+/g);
+    return rgb ? '#' + rgb.map(n => Number(n).toString(16).padStart(2, '0')).join('') : '';
+  }
+
   // How many of the last 14 days are lit on a part's card.
   litDays(name) {
     return [...this.doc.querySelectorAll('#parts .part[data-id]')]

@@ -50,14 +50,13 @@
     max-width: 430px; margin: 0 auto;
     padding: max(20px, env(safe-area-inset-top)) 0 120px;
   }
-  .top { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 0 16px 18px; }
   h1 { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 800; letter-spacing: -0.01em; }
   .lang-toggle {
     min-height: 32px; padding: 0 12px;
     background: var(--card); border: 0; border-radius: 999px;
     color: var(--ink2); font-size: 13px; font-weight: 600;
   }
-  .sum { margin: 6px 16px 18px; font-size: 15px; color: var(--ink2); }
 
   .heat-scroll {
     overflow-x: auto; scrollbar-width: none;
@@ -396,8 +395,7 @@
       <h1>Show Up</h1>
       <button id="btn-lang" class="lang-toggle" onclick="toggleLang()" data-i18n="langToggle">English</button>
     </div>
-    <div class="sum" id="heat-sum"></div>
-    <div class="heat-scroll" id="heat-scroll"><div class="heat" id="heat" role="group"></div></div>
+    <div class="heat-scroll" id="heat-scroll"><div class="heat" id="heat"></div></div>
     <h2 data-i18n="startTraining">开始训练</h2>
     <div class="parts" id="parts"></div>
     <div class="home-foot">
@@ -585,7 +583,7 @@ const BUILTIN_PARTS = ['chest', 'shoulders', 'back'];
 
 // state.routines[partId]  { displayName, color, lastTrainedAt, exercises: [{ name, note, sets, part? }], archived? }
 //   `archived`: the user deleted the part. Its exercises move to the backlog; the rest stays, because its days
-//   are still on the heatmap under its own name and colour.
+//   are still on the heatmap: as Push or Pull when shownAs() finds one for it, else under its own name and colour.
 //   `part`: the part the exercise trains, when it isn't the one whose card it sits in.
 // state.backlog           [{ name, note, sets, part? }] exercises in no part, kept to look at or pick up again
 // state.partOrder         part ids in the order the home page shows them (user_state is jsonb: key order isn't kept)
@@ -692,7 +690,6 @@ const STRINGS = {
     ariaRoutine: name => `${name}训练`,
     back: '返回',
     startTraining: '开始训练',
-    heatSum: n => `近 6 个月练了 ${n} 天`,
     addPart: '＋ 加部位',
     addPartTitle: '加部位',
     partName: '部位名称', partPlaceholder: '比如 小腿',
@@ -790,7 +787,6 @@ const STRINGS = {
     ariaRoutine: name => `${name} workout`,
     back: 'Back',
     startTraining: 'Start training',
-    heatSum: n => `Trained ${n} days in the last 6 months`,
     addPart: '＋ Add part',
     addPartTitle: 'Add part',
     partName: 'Part name', partPlaceholder: 'e.g. Calves',
@@ -967,7 +963,33 @@ function allPartIds() { return state.partOrder.filter(id => state.routines[id]);
 const isArchived = id => !!(state.routines[id] || {}).archived;
 function partIds() { return allPartIds().filter(id => !isArchived(id)); }     // the ones on the home page
 function partColor(id) { return (state.routines[id] || {}).color || OTHER_COLOR; }
-function partsOn(iso) { return allPartIds().filter(id => (state.logs[id] || []).includes(iso)); }
+
+// Once Push and Pull are both on the home page, a deleted part's days show as one of the two, going by its name.
+// Only what's shown: its own log stays as it is. First match wins ("耸肩" is a pull, "肩" a push).
+const PUSH_OR_PULL = [
+  [/腿|\blegs?\b/i, null], // neither: its days aren't shown
+  [/三头|tricep/i, 'push'],
+  [/背|臂|肱|二头|斜方|耸肩|\barms?\b|bicep|trap/i, 'pull'],
+  [/胸|肩|腹|\babs\b/i, 'push'],
+];
+
+// The part a part's days are shown as: itself, Push or Pull, or null for not at all.
+function shownAs(id) {
+  if (!isArchived(id)) return id;
+  const named = name => partIds().find(k => state.routines[k].displayName.toLowerCase() === name);
+  const ids = { push: named('push'), pull: named('pull') };
+  const rule = ids.push && ids.pull && PUSH_OR_PULL.find(([name]) => name.test(state.routines[id].displayName));
+  if (!rule) return id;
+  return rule[1] && ids[rule[1]];
+}
+
+const trainedOn = (id, iso) => (state.logs[id] || []).includes(iso);
+function partsOn(iso) {
+  const shown = allPartIds().filter(id => trainedOn(id, iso)).map(shownAs);
+  return allPartIds().filter(id => shown.includes(id));
+}
+// Every day shown as this part, its own and those of the parts it stands in for.
+function daysOf(id) { return allPartIds().filter(k => shownAs(k) === id).flatMap(k => state.logs[k] || []); }
 
 // Diagonal bands of equal area: a corner triangle cut at t along the diagonal covers 2t².
 function bandEdge(area) { return area < 0.5 ? Math.sqrt(area / 2) : 1 - Math.sqrt((1 - area) / 2); }
@@ -1045,27 +1067,19 @@ function buildHeat() {
 // Colours the tiles and the part cards from state.logs.
 function paintHeat() {
   const todayIso = isoOf(todayDate());
-  const cut = todayDate();
-  cut.setMonth(cut.getMonth() - 6);
-  const cutoff = isoOf(cut);
-  const trained = new Set();
   heatCells.forEach(({ b, iso }) => {
     const on = partsOn(iso);
-    if (on.length && iso >= cutoff) trained.add(iso);
     const names = on.map(routineName);
     b.style.background = tileFill(on.map(partColor));
     b.dataset.parts = names.join('|');
     b.setAttribute('aria-label', `${dayText(iso)} ${names.join(t('join'))}`.trim());
   });
-  const sum = t('heatSum', trained.size);
-  document.getElementById('heat-sum').textContent = sum;
-  document.getElementById('heat').setAttribute('aria-label', sum);
   renderParts(todayIso);
 }
 
 function whenLabel(id, todayIso) {
   if (state.activeSession && state.activeSession.routineKey === id) return { text: t('inProgress'), now: true };
-  const days = [...new Set(state.logs[id] || [])].sort();
+  const days = [...new Set(daysOf(id))].sort();
   if (!days.length) return { text: '' };
   const { y, m, d } = parseIso(days[days.length - 1]);
   const ago = Math.round((todayDate() - new Date(y, m, d)) / 864e5);
@@ -1081,7 +1095,7 @@ function renderParts(todayIso) {
   partIds().forEach(id => {
     const color = partColor(id);
     const when = whenLabel(id, todayIso);
-    const days = state.logs[id] || [];
+    const days = daysOf(id);
     let strip = '';
     for (let i = 13; i >= 0; i--) {
       const on = days.includes(isoOf(shiftDays(today, -i)));
@@ -1166,9 +1180,11 @@ function overlayClosesOnOutsideTap(id, close) {
 // ───── a day: add or remove a check-in by hand ─────
 let dayIso = null;
 let dayParts = []; // parts offered for that day: the home page's, plus deleted ones it was lit with when it opened
+let dayTakenFrom = {}; // for a part tapped off in the open sheet: the parts whose logs had the day, to put it back in
 
 function openDay(iso) {
   dayIso = iso;
+  dayTakenFrom = {};
   const lit = partsOn(iso);
   dayParts = allPartIds().filter(id => !isArchived(id) || lit.includes(id));
   drawDay();
@@ -1192,7 +1208,7 @@ function drawDay() {
     chip.type = 'button';
     chip.className = 'chip';
     chip.dataset.id = id;
-    chip.setAttribute('aria-pressed', String((state.logs[id] || []).includes(dayIso)));
+    chip.setAttribute('aria-pressed', String(partsOn(dayIso).includes(id)));
     chip.innerHTML = `${keyHtml(partColor(id))}${esc(routineName(id))}`;
     chip.onclick = () => toggleDayPart(id);
     box.appendChild(chip);
@@ -1239,7 +1255,7 @@ function drawHistory() {
     const time = new Date(w.startedAt);
     const el = document.createElement('div');
     el.className = 'h-work';
-    el.innerHTML = `<div class="h-title">${keyHtml(partColor(w.routineKey))}${esc(routineName(w.routineKey))}` +
+    el.innerHTML = `<div class="h-title">${keyHtml(partColor(shownAs(w.routineKey)))}${esc(routineName(w.routineKey))}` +
       `<span class="h-time">${pad2(time.getHours())}:${pad2(time.getMinutes())}</span></div>` +
       w.exercises.map(ex => `<div class="h-ex"><div class="h-name">${esc(ex.name)}</div>${exerciseDetail(ex)}</div>`).join('');
     box.appendChild(el);
@@ -1247,8 +1263,13 @@ function drawHistory() {
 }
 
 function toggleDayPart(id) {
-  const days = state.logs[id] || [];
-  state.logs[id] = days.includes(dayIso) ? days.filter(d => d !== dayIso) : [...days, dayIso];
+  const from = allPartIds().filter(k => shownAs(k) === id && trainedOn(k, dayIso));
+  if (from.length) {
+    from.forEach(k => { state.logs[k] = state.logs[k].filter(d => d !== dayIso); });
+    dayTakenFrom[id] = from;
+  } else {
+    (dayTakenFrom[id] || [id]).forEach(k => { state.logs[k] = [...(state.logs[k] || []), dayIso]; });
+  }
   save();
   paintHeat();
   drawDay();

@@ -526,6 +526,83 @@ test('once every colour is taken, a new part reuses a deleted part’s colour in
   assert.equal(app.partColor('Push'), red);
 });
 
+// ───── days of deleted parts, shown as Push or Pull ─────
+
+const RED = '#c03809', BLUE = '#205bf7';
+
+// A phone that trained by body part, then deleted those parts and kept only Push and Pull.
+async function pushPull(logs) {
+  const phone = newPhone();
+  const part = (displayName, color, archived) => ({ displayName, color, lastTrainedAt: null, exercises: [], ...(archived ? { archived } : {}) });
+  phone.disk['showup:state'] = JSON.stringify({
+    routines: {
+      push: part('Push', RED), pull: part('Pull', BLUE),
+      chest: part('胸', RED, true), shoulders: part('肩', '#bf8532', true), back: part('背', BLUE, true),
+      abs: part('腹肌', '#00aa95', true), legs: part('战斗力 腿', '#047745', true),
+      traps: part('耸肩', '#8f81e8', true), arm: part('肱肌', '#9f40a8', true), neck: part('颈', '#8e8e93', true),
+    },
+    partOrder: ['push', 'pull', 'chest', 'shoulders', 'back', 'abs', 'legs', 'traps', 'arm', 'neck'],
+    logs, backlog: [], activeSession: null,
+  });
+  return { phone, app: await phone.launch() };
+}
+
+test('with only Push and Pull left, the days of deleted parts show as one of the two, and legs not at all', async () => {
+  const { app } = await pushPull({
+    chest: ['2026-10-01', '2026-10-08'], shoulders: ['2026-10-01', '2026-10-02'], abs: ['2026-10-03'],
+    back: ['2026-10-04', '2026-10-08'], arm: ['2026-10-04', '2026-10-05'], traps: ['2026-10-06'],
+    legs: ['2026-10-03', '2026-10-07'],
+  });
+  const day = n => app.heat(`2026-10-0${n}`);
+
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(day), [
+    ['Push'], ['Push'], ['Push'], ['Pull'], ['Pull'], ['Pull'], [], ['Push', 'Pull'],
+  ]);
+  assert.deepEqual([1, 5, 7].map(n => app.heatColor(`2026-10-0${n}`)), [RED, BLUE, '']);
+});
+
+test('the cards of Push and Pull count the days of the parts they replaced', async () => {
+  const { app } = await pushPull({ chest: ['2026-10-17', '2026-10-10'], shoulders: ['2026-10-17'], arm: ['2026-10-18'], legs: [TODAY] });
+
+  assert.deepEqual(
+    { push: [app.cardStatus('Push'), app.litDays('Push')], pull: [app.cardStatus('Pull'), app.litDays('Pull')] },
+    { push: ['2 天前', 2], pull: ['昨天', 1] });
+});
+
+test('a deleted part that is neither Push, Pull nor legs keeps its own name on its days', async () => {
+  const { app } = await pushPull({ neck: ['2026-10-01'] });
+
+  assert.deepEqual(app.heat('2026-10-01'), ['颈']);
+});
+
+test('a part still on the home page keeps its own days next to Push and Pull', async () => {
+  const { app } = await pushPull({ chest: ['2026-10-01'] });
+  app.addPart('胸'); // brings the deleted one back
+
+  assert.deepEqual({ day: app.heat('2026-10-01'), push: app.cardStatus('Push') }, { day: ['胸'], push: '' });
+});
+
+test('an old day offers just Push and Pull; tapping one off and on again brings back the parts it stood for', async () => {
+  const { phone, app } = await pushPull({ back: ['2026-10-04'], arm: ['2026-10-04'], legs: ['2026-10-04'] });
+  app.$('#heat [data-iso="2026-10-04"]').click();
+  const chips = () => [...app.doc.querySelectorAll('#day-chips .chip')].map(c => [c.textContent, c.getAttribute('aria-pressed')]);
+  const tap = name => [...app.doc.querySelectorAll('#day-chips .chip')].find(c => c.textContent === name).click();
+  const opened = chips();
+  tap('Pull');
+  const off = { chips: chips(), heat: app.heat('2026-10-04') };
+  tap('Pull');
+  const on = app.heat('2026-10-04');
+  app.$('#day-done').click();
+  app.deletePart('Pull'); // nothing stands in for the back and the arm any more
+  const again = await phone.launch();
+
+  assert.deepEqual({ opened, off, on, own: again.heat('2026-10-04') }, {
+    opened: [['Push', 'false'], ['Pull', 'true']],
+    off: { chips: [['Push', 'false'], ['Pull', 'false']], heat: [] },
+    on: ['Pull'], own: ['背', '战斗力 腿', '肱肌'],
+  });
+});
+
 test('a part deleted on one phone is deleted on the other, with its data', async () => {
   const { phone, app } = await trainedChest();
   await app.register(EMAIL, PASSWORD);
