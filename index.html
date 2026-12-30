@@ -708,7 +708,7 @@ const STRINGS = {
     pickUp: '拿出来练', ariaPickUp: n => `拿出来练：${n}`,
     pickedUp: n => `已放到“${n}”最后`,
     partRestored: n => `已恢复“${n}”`,
-    today: '今天', yesterday: '昨天', daysAgo: n => `${n} 天前`, notYet: '还没练', inProgress: '进行中',
+    today: '今天', yesterday: '昨天', daysAgo: n => `${n} 天前`, inProgress: '进行中',
     monthLabel: m => `${m + 1}月`,
     dayLabel: (m, d) => `${m + 1} 月 ${d} 日`,
     todayDate: label => `今天，${label}`,
@@ -804,7 +804,7 @@ const STRINGS = {
     pickUp: 'Pick up', ariaPickUp: n => `Pick up ${n}`,
     pickedUp: n => `Added to the end of “${n}”`,
     partRestored: n => `Restored “${n}”`,
-    today: 'Today', yesterday: 'Yesterday', daysAgo: n => `${n}d ago`, notYet: 'Not yet', inProgress: 'In progress',
+    today: 'Today', yesterday: 'Yesterday', daysAgo: n => `${n}d ago`, inProgress: 'In progress',
     monthLabel: m => ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m],
     dayLabel: (m, d) => `${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m]} ${d}`,
     todayDate: label => `Today, ${label}`,
@@ -1061,7 +1061,7 @@ function paintHeat() {
 function whenLabel(id, todayIso) {
   if (state.activeSession && state.activeSession.routineKey === id) return { text: t('inProgress'), now: true };
   const days = [...new Set(state.logs[id] || [])].sort();
-  if (!days.length) return { text: t('notYet') };
+  if (!days.length) return { text: '' };
   const { y, m, d } = parseIso(days[days.length - 1]);
   const ago = Math.round((todayDate() - new Date(y, m, d)) / 864e5);
   if (ago <= 0) return { text: t('today'), now: true };

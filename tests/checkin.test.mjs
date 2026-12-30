@@ -615,3 +615,18 @@ test('looking at the Backlog in the middle of a workout neither ends it nor star
 
   assert.deepEqual({ page: app.page, dialogs: phone.dialogs, today: app.heat(TODAY) }, { page: 'home', dialogs: [], today: ['背'] });
 });
+
+test('a part’s card says nothing until it is trained, then that it’s in progress, then when it was', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  const untouched = app.cardStatus('胸');
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 1);
+  await app.goHome();
+  const during = app.cardStatus('胸');
+  await app.openRoutine('胸');
+  app.completeSets(0, 1);
+  await app.endWorkout();
+
+  assert.deepEqual({ untouched, during, after: app.cardStatus('胸') }, { untouched: '', during: '进行中', after: '今天' });
+});

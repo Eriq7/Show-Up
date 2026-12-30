@@ -130,6 +130,12 @@ class App {
     return [...this.doc.querySelectorAll('#parts .part[data-id]')].map(b => b.querySelector('.part-name').textContent);
   }
 
+  // The line under a part's name: when it was last trained, or that it's being trained. '' for neither.
+  cardStatus(name) {
+    const card = [...this.doc.querySelectorAll('#parts .part[data-id]')].find(b => b.querySelector('.part-name').textContent === name);
+    return card.querySelector('.part-when').textContent;
+  }
+
   get toast() { return this.$('#toast').textContent; }
 
   // Parts shown on a day of the heatmap ('YYYY-MM-DD'), in card order. [] for an unlit day.
