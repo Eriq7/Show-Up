@@ -42,6 +42,23 @@ begin
   end;
   insert into public.state_backups (state) values ('{"who":"A"}');
 
+  -- Daily backups are out of the app's reach, even one's own.
+  begin
+    select count(*) into n from public.daily_backups;
+    failed := failed || ' A reads daily backups;';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.daily_backups;
+    failed := failed || ' daily backup delete allowed;';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform private.take_daily_backup();
+    failed := failed || ' A runs the backup job;';
+  exception when insufficient_privilege then null;
+  end;
+
   -- B must not see or touch any of A's rows.
   execute 'reset role';
   execute format(as_user, b);

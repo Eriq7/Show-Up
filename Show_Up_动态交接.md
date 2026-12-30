@@ -3,7 +3,7 @@
 
 > 给接手的 Agent：动代码前先读完这份，它合并了原来的 `DEBUGGING.md`、合并方案和上一版动态交接。以后只更新这一个文件：改了就原地改，过时的删掉，不写“这次改了什么”的流水账；修完 bug 在「修复记录」最上面加一条。
 
-Show Up 是 Eric 在 iPhone 上用的健身 App：记每次训练（重量、次数、休息、备注），练完自动在热力图上打卡。旧的「健身打卡」App 已经并进来，它的数据已写进 Eric 的云端。最新代码在 `main`，已推到远程。**2026-12-29 起 Eric 的训练只有 Push 和 Pull 两个部位。首页是 Push、Pull、Backlog 三张卡片，Eric 已经在自己的设备上看过，说 Backlog 明白了。手头没有没做完的代码，等他提下一件事；有一个决定在等他拍板（每天自动备份，第 9 节第 1 条）。**
+Show Up 是 Eric 在 iPhone 上用的健身 App：记每次训练（重量、次数、休息、备注），练完自动在热力图上打卡。旧的「健身打卡」App 已经并进来，它的数据已写进 Eric 的云端。最新代码在 `main`，已推到远程。**2026-12-29 起 Eric 的训练只有 Push 和 Pull 两个部位。首页是 Push、Pull、Backlog 三张卡片，Eric 已经在自己的设备上看过，说 Backlog 明白了。手头没有没做完的代码，等他提下一件事；数据库每天自动备份（第 5 节）。**
 
 ## 1. 先知道这些
 
@@ -67,6 +67,11 @@ Show Up 是 Eric 在 iPhone 上用的健身 App：记每次训练（重量、次
 - **登录**：邮箱 + 密码，验证码 6 位（项目默认 8 位，已改）。注册用 `verifyOtp` 的 `type: 'email'`，忘记密码用 `type: 'recovery'`。不用邮件链接，因为主屏幕 App 里点链接会跳到 Safari。没有“退出登录”（没需求就没做，以后加要想清楚退出后本地数据怎么处理、换账号会不会把上一个人的数据传进新账号）。
 - **`supabase config push` 的坑**（CLI 2.109.1）：不会先问就推，没有 dry-run；推的是整份 `config.toml`，`[storage.vector] enabled = true` 在免费版会 402（已改 `false`）；`config.toml` 里**没有** `[auth.email.smtp]`，不要加，加了会用本地值覆盖后台；没配自定义 SMTP 时不能改邮件模板（400）。
 - **发信**：Supabase 后台 → Authentication → Emails → SMTP Settings，用 Brevo。Host `smtp-relay.brevo.com`，Port 587，Username `b19655001@smtp-brevo.com`，发件人 `ericli6897@gmail.com`，名字 `Show Up`。SMTP key `show-up` 是 Eric 自己填的，Agent 不经手。**这个 key 连续 90 天没用会失效**，失效后注册和忘记密码的邮件发不出去（已登录的不受影响），遇到“收不到验证码”先查这个。
+- **每天自动备份**：`pg_cron` 任务 `daily-backup`，每天 05:05 UTC（多伦多冬天 00:05、夏天 01:05）跑 `private.take_daily_backup()`，把每个人的 `user_state` 存进 `daily_backups`，`day` 是刚结束的那天（多伦多日期），一直保留。App 没有任何权限读写这张表。`workouts` 不另存，它只能新增，某天为止的历史就是 `created_at` 在那天之前的行。
+  - 看某天的数据：`select state from daily_backups where day = '2027-01-01'`，加上 Eric 的 `user_id`。要恢复就用下面「改 Eric 的云端数据」的流程，把那天的 `state` 写回去。
+  - 查任务有没有在跑：`select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5`。
+  - 缺点：备份在同一个数据库里，防误删，防不了整个 Supabase 项目没了。免费版没有自带备份，付费的 Pro 也只留 7 天（supabase.com）。
+  - `supabase migration new` 会等标准输入，在脚本里跑要加 `</dev/null`，不然卡住。
 - **改 Eric 的云端数据**：先拉一份，在副本上算好、本地预览，再用一个事务写：旧的 `state` 插进 `state_backups`，然后 `update ... where updated_at = 拉取时的值`，没匹配到就报错取消（说明他的手机刚改过）；`updated_at` 设成 `date_trunc('milliseconds', now())`，手机才会认出云端变了。写完重新拉取，跟备份逐条比对。`workouts` 不动。
 - 测试账号 `ericli6897+showup-test@gmail.com` 留在 Supabase，可在后台删，Agent 不删。
 - **账号相关必须 Eric 自己来**：Agent 不注册账号、不输密码和验证码、不往设置里填密钥。他登录后，不涉及密码的操作 Agent 可以接着点。
@@ -146,22 +151,22 @@ cd tests && npm install && npm test   # 约 2 秒，现在 81 条
 | 动作菜单“移到 Backlog” | 完成，已推（核实过：测试通过，Chrome 里按 390 宽点过，线上文件与本地一致） |
 | 云端迁移成 Push / Pull 两个部位（2026-12-29） | 完成：Push 6 个动作、Pull 5 个动作，Backlog 8 个动作，原来 7 个部位标成 `archived`（核实过：重新拉取后比对，原有 93 场训练、所有打卡日子逐条一致，原来的 17 个动作都在且只出现一次）。迁移前的完整 `state` 在 `state_backups`，`created_at` 是 2026-12-29 23:36 UTC 的那行（23:50 那行是整理 Backlog 前的） |
 | iPhone 实测（毛玻璃、固定底部按钮、深色状态栏、日期面板、Backlog 滚动和“拿出来练”） | 没做 |
-| 云端备份 | 2026-12-29 的两次改动，改之前的数据都在 `state_backups`。11 月补打卡前的那份存在临时目录，已经没了 |
+| 每天自动备份 | 已开（核实过：用每分钟跑一次的临时任务实测，自动跑成功、内容跟原数据一致，测试行已删；权限检查通过，故意放开权限会报 FAILED）。第一次正式运行是 2026-12-30 00:05（多伦多），还没到 |
+| 更早的备份 | 2026-12-29 的两次改动，改之前的数据都在 `state_backups`。11 月补打卡前的那份存在临时目录，已经没了 |
 
 ## 9. 没懂或没定的事
 
 下面都是 Agent 提的或没聊到的，开工前先问 Eric：
 
-1. **每天自动备份**：Eric 2026-12-29 问有没有备份、推荐几天一次，想在 31 号能看到 1 号的数据。现状（核实过）：免费版没有自动备份，`supabase backups list` 是空的；`state_backups` 只在两部手机冲突或 Agent 改数据时才存；`workouts` 只能新增，App 删不掉。Agent 建议每天一次、一直留着，用 `pg_cron`（项目里可用，还没启用）把 `user_state` 存进 `state_backups`，等他拍板。
-2. 部位的改名、排序：没做。
-3. 第 8 个部位起用灰色：Agent 提的，Eric 没反对也没明确同意。
-4. 旧 App 的“每周 3 次”“20 次一轮”目标：没搬，Eric 没反对也没明确同意。
-5. 点某天手动补打卡：Agent 加的，已有。
-6. 颜色够不够鲜艳：现在为色弱也能分清而偏沉稳，Agent 问过要不要放宽，Eric 没回答。
-7. 补进云端的打卡日子有没有错：Eric 还没核对。
-8. 不到 5 分钟的训练不列、不算打卡：Agent 定的，Eric 没明确说过。
-9. `jiduola.png`（龙图 7.6MB）：页面已不用，还在仓库里，要不要删没问。
-10. 发更新：小红书原帖和 X 新帖都已在 2026-11-07 发。2026-12-29 的更新 Eric 说不发。以后改了还要按 `CLAUDE.md` 问。
+1. 部位的改名、排序：没做。
+2. 第 8 个部位起用灰色：Agent 提的，Eric 没反对也没明确同意。
+3. 旧 App 的“每周 3 次”“20 次一轮”目标：没搬，Eric 没反对也没明确同意。
+4. 点某天手动补打卡：Agent 加的，已有。
+5. 颜色够不够鲜艳：现在为色弱也能分清而偏沉稳，Agent 问过要不要放宽，Eric 没回答。
+6. 补进云端的打卡日子有没有错：Eric 还没核对。
+7. 不到 5 分钟的训练不列、不算打卡：Agent 定的，Eric 没明确说过。
+8. `jiduola.png`（龙图 7.6MB）：页面已不用，还在仓库里，要不要删没问。
+9. 发更新：小红书原帖和 X 新帖都已在 2026-11-07 发。2026-12-29 的更新 Eric 说不发。以后改了还要按 `CLAUDE.md` 问。
 
 ## 10. 修复记录（最新在上）
 
@@ -221,7 +226,7 @@ cd tests && npm install && npm test   # 约 2 秒，现在 81 条
 
 ## 12. 下一步
 
-1. 等 Eric 拍板第 9 节第 1 条（每天自动备份）。
+1. 2026-12-30 以后第一次接手时，查一下 `daily_backups` 有没有按天多出来（第 5 节的查询），有就删掉这条。
 2. 他提出问题就按第 6 节流程：写会失败的测试，再改，修完在「修复记录」最上面加一条。
 3. 动代码前先用云端真实数据只读检查旧数据是否完整。
 4. 改完提交并推到 `origin/main`（不用问）；然后按 `CLAUDE.md` 问他要不要发更新。
