@@ -3,7 +3,7 @@
 
 > 给接手的 Agent：动代码前先读完这份，它合并了原来的 `DEBUGGING.md`、合并方案和上一版动态交接。以后只更新这一个文件：改了就原地改，过时的删掉，不写“这次改了什么”的流水账；修完 bug 在「修复记录」最上面加一条。
 
-Show Up 是 Eric 在 iPhone 上用的健身 App：记每次训练（重量、次数、休息、备注），练完自动在热力图上打卡。旧的「健身打卡」App 已经并进来，它的数据已写进 Eric 的云端。最新代码在 `main`，已推到远程。**2026-12-29 起 Eric 的训练只有 Push 和 Pull 两个部位。现在在等他在 iPhone 上看效果，再说下一步。**
+Show Up 是 Eric 在 iPhone 上用的健身 App：记每次训练（重量、次数、休息、备注），练完自动在热力图上打卡。旧的「健身打卡」App 已经并进来，它的数据已写进 Eric 的云端。最新代码在 `main`，已推到远程。**2026-12-29 起 Eric 的训练只有 Push 和 Pull 两个部位。首页是 Push、Pull、Backlog 三张卡片，Eric 已经在自己的设备上看过，说 Backlog 明白了。手头没有没做完的代码，等他提下一件事；有一个问题在等他回答（第 9 节第 1 条）。**
 
 ## 1. 先知道这些
 
@@ -66,6 +66,7 @@ Show Up 是 Eric 在 iPhone 上用的健身 App：记每次训练（重量、次
 - **登录**：邮箱 + 密码，验证码 6 位（项目默认 8 位，已改）。注册用 `verifyOtp` 的 `type: 'email'`，忘记密码用 `type: 'recovery'`。不用邮件链接，因为主屏幕 App 里点链接会跳到 Safari。没有“退出登录”（没需求就没做，以后加要想清楚退出后本地数据怎么处理、换账号会不会把上一个人的数据传进新账号）。
 - **`supabase config push` 的坑**（CLI 2.109.1）：不会先问就推，没有 dry-run；推的是整份 `config.toml`，`[storage.vector] enabled = true` 在免费版会 402（已改 `false`）；`config.toml` 里**没有** `[auth.email.smtp]`，不要加，加了会用本地值覆盖后台；没配自定义 SMTP 时不能改邮件模板（400）。
 - **发信**：Supabase 后台 → Authentication → Emails → SMTP Settings，用 Brevo。Host `smtp-relay.brevo.com`，Port 587，Username `b19655001@smtp-brevo.com`，发件人 `ericli6897@gmail.com`，名字 `Show Up`。SMTP key `show-up` 是 Eric 自己填的，Agent 不经手。**这个 key 连续 90 天没用会失效**，失效后注册和忘记密码的邮件发不出去（已登录的不受影响），遇到“收不到验证码”先查这个。
+- **改 Eric 的云端数据**：先拉一份，在副本上算好、本地预览，再用一个事务写：旧的 `state` 插进 `state_backups`，然后 `update ... where updated_at = 拉取时的值`，没匹配到就报错取消（说明他的手机刚改过）；`updated_at` 设成 `date_trunc('milliseconds', now())`，手机才会认出云端变了。写完重新拉取，跟备份逐条比对。`workouts` 不动。
 - 测试账号 `ericli6897+showup-test@gmail.com` 留在 Supabase，可在后台删，Agent 不删。
 - **账号相关必须 Eric 自己来**：Agent 不注册账号、不输密码和验证码、不往设置里填密钥。他登录后，不涉及密码的操作 Agent 可以接着点。
 
@@ -84,7 +85,7 @@ cd tests && npm install && npm test   # 约 2 秒，现在 76 条
   - 每个 JSDOM 的 localStorage 独立，`kill()` 手动拷出、`launch()` 写回。
   - 不关窗口进程会挂住，`afterEach` 里 `phone.kill()`。
   - 测“断网时两边都改了”要先 `await phone.settle()` 再 `goOnline()`，否则请求联网后才检查网络，两部手机抢着传，结果随机。
-- **浏览器工具**：默认用 agent-browser（本地服务器 `python3 -m http.server 8765 --bind 127.0.0.1`，命名会话 `export AGENT_BROWSER_SESSION=...`，打开后 `agent-browser set viewport 390 844`；页面变化后 `@eN` 会变，先 `snapshot -i`；弹窗打开时页面会暂停，先 `agent-browser dialog status`）。Claude in Chrome 只在需要 Eric 登录态时用，它不能触发 alert/confirm，而本 App 切换部位、删除组、删除动作都会弹原生 `confirm`。本地测“新设备”：`127.0.0.1:8765` 和 `localhost:8765` 是两个网站，各有一份 localStorage。
+- **浏览器工具**：默认用 agent-browser（本地服务器 `python3 -m http.server 8765 --bind 127.0.0.1`，命名会话 `export AGENT_BROWSER_SESSION=...`，打开后 `agent-browser set viewport 390 844`；页面变化后 `@eN` 会变，先 `snapshot -i`；弹窗打开时页面会暂停，先 `agent-browser dialog status`）。Claude in Chrome 只在需要 Eric 登录态时用，它不能触发 alert/confirm，而本 App 切换部位、删除组、删除动作都会弹原生 `confirm`。用 Claude in Chrome 看手机宽度：本地页面里放一个 390 宽的 iframe，把数据副本写进 `showup:state`。本地测“新设备”：`127.0.0.1:8765` 和 `localhost:8765` 是两个网站，各有一份 localStorage。
 - **iOS 已知行为**：`input.focus()` 必须在点击的同步调用栈里，否则不弹键盘（改 `startCellEdit` 时别把它挪进 `setTimeout`/`requestAnimationFrame`）；点按钮不一定让正在编辑的输入框失焦（推断），所以格子每次 `input` 就保存。
 
 ## 7. 决策记录
@@ -134,29 +135,31 @@ cd tests && npm install && npm test   # 约 2 秒，现在 76 条
 |---|---|
 | 自动打卡、部位、深色首页和训练页、手动补打卡、导入旧数据 | 完成，已推 `b14d81e`（核实过：测试通过，agent-browser 在 390×844 点过，推送输出） |
 | 点某天看当天训练、没有 `partOrder` 时部位顺序 | 完成，已推 `cb1195d`（核实过：测试通过，推送输出；没在真浏览器里看过这个面板） |
-| 测试 | 76 条全过（核实过）；每条新测试都临时改坏代码验证过会失败 |
+| 测试 | 76 条全过（核实过）；每条新测试都看过它失败（改代码前，或临时改坏代码） |
 | 云端补 Eric 的打卡日子（来自训练历史） | 完成：胸 4 天、背 4 天、肩 2 天（核实过：查询结果）。按“练过”推的，历史里没记每组做没做完 |
-| 云端部位顺序 | 改成 胸、肩、背（核实过：查询结果） |
+| 云端部位顺序 | Push、Pull，后面是 7 个已删除的部位（核实过：2026-12-29 查询结果） |
 | 旧 App 数据写进云端 | 完成：胸 12 天、背 13 天、肩 4 天（旧肩 9/12 点了两下，原样保留），新建 腹肌、战斗力 腿、上斜方肌耸肩、肱肌（核实过：写入后查询；导出文件和 Eric 粘贴的内容一致） |
-| 手机上看到新数据 | 没确认（推测：App 开着 30 秒内同步；Eric 还没说） |
-| 删除、恢复部位，Backlog 卡片 | 完成，已推（核实过：测试通过，Chrome 里按 390 宽看过，线上文件与本地一致） |
+| Eric 的设备上看到新数据 | 确认：Eric 说了 Push / Pull 卡片和 Backlog 的样子；他打开后云端有新改动，Backlog 8 个动作、所有打卡日子都还在（核实过：2026-12-29 查询结果） |
+| 删除部位、Backlog、“拿出来练” | 完成，已推 `053bd2d`、`5d556f4`、`6e61564`（核实过：测试通过，Chrome 里按 390 宽看过，线上文件与本地一致） |
+| 没练过的部位卡片不写“还没练” | 完成，已推 `b0beb42`（核实过：同上）。练过以后仍显示“今天”“3 天前”，Eric 没提，没动 |
 | 云端迁移成 Push / Pull 两个部位（2026-12-29） | 完成：Push 6 个动作、Pull 5 个动作，Backlog 8 个动作，原来 7 个部位标成 `archived`（核实过：重新拉取后比对，原有 93 场训练、所有打卡日子逐条一致，原来的 17 个动作都在且只出现一次）。迁移前的完整 `state` 在 `state_backups`，`created_at` 是 2026-12-29 23:36 UTC 的那行（23:50 那行是整理 Backlog 前的） |
-| iPhone 实测（毛玻璃、固定底部按钮、深色状态栏、日期面板） | 没做 |
-| 云端备份 | 补数据前的 `user_state` 在 `/private/tmp/claude-501/-Users-vivianbb-Downloads-Show-Up/6bda32cb-17e3-4d12-be5a-b957ee0f1612/scratchpad/user_state_backup.json` 和 `user_state_backup2.json`（临时目录，可能被清） |
+| iPhone 实测（毛玻璃、固定底部按钮、深色状态栏、日期面板、Backlog 滚动和“拿出来练”） | 没做 |
+| 云端备份 | 2026-12-29 的两次改动，改之前的数据都在 `state_backups`。11 月补打卡前的那份存在临时目录，已经没了 |
 
 ## 9. 没懂或没定的事
 
 下面都是 Agent 提的或没聊到的，开工前先问 Eric：
 
-1. 部位的改名、排序：没做。
-2. 第 8 个部位起用灰色：Agent 提的，Eric 没反对也没明确同意。
-3. 旧 App 的“每周 3 次”“20 次一轮”目标：没搬，Eric 没反对也没明确同意。
-4. 点某天手动补打卡：Agent 加的，已有。
-5. 颜色够不够鲜艳：现在为色弱也能分清而偏沉稳，Agent 问过要不要放宽，Eric 没回答。
-6. 补进云端的打卡日子有没有错：Eric 还没核对。
-7. 不到 5 分钟的训练不列、不算打卡：Agent 定的，Eric 没明确说过。
-8. `jiduola.png`（龙图 7.6MB）：页面已不用，还在仓库里，要不要删没问。
-9. 发更新：小红书原帖和 X 新帖都已在 2026-11-07 发。以后改了还要按 `CLAUDE.md` 问。
+1. **从 Push / Pull 里删掉一个动作，要不要自动进 Backlog**：现在是直接从训练里去掉，只能在以前那天的记录里看到。Agent 2026-12-29 建议自动进（防误删），Eric 还没回答。
+2. 部位的改名、排序：没做。
+3. 第 8 个部位起用灰色：Agent 提的，Eric 没反对也没明确同意。
+4. 旧 App 的“每周 3 次”“20 次一轮”目标：没搬，Eric 没反对也没明确同意。
+5. 点某天手动补打卡：Agent 加的，已有。
+6. 颜色够不够鲜艳：现在为色弱也能分清而偏沉稳，Agent 问过要不要放宽，Eric 没回答。
+7. 补进云端的打卡日子有没有错：Eric 还没核对。
+8. 不到 5 分钟的训练不列、不算打卡：Agent 定的，Eric 没明确说过。
+9. `jiduola.png`（龙图 7.6MB）：页面已不用，还在仓库里，要不要删没问。
+10. 发更新：小红书原帖和 X 新帖都已在 2026-11-07 发。2026-12-29 的更新 Eric 说不发。以后改了还要按 `CLAUDE.md` 问。
 
 ## 10. 修复记录（最新在上）
 
@@ -212,11 +215,11 @@ cd tests && npm install && npm test   # 约 2 秒，现在 76 条
 - `index.html`、`tests/`、`manifest.webmanifest`、`supabase/`
 - `CLAUDE.md`：推送和发更新的规则（已发帖：小红书 2026-10-27，2026-11-07 更新原帖；X 2026-10-27、2026-11-07）
 - 旧 App：GitHub `Eriq7/Gym-Log`（本地文件夹已删，要看就 clone）
-- 云端查询：见第 5 节；Eric 的账号是 `user_state` 里更新最新的那个
+- 云端查询：见第 5 节。App 已公开发过帖，别人也可能注册，所以找 Eric 的那行要按部位名“战斗力 腿”找（`state->'routines'` 里有这个 `displayName`），不要按更新时间最新找
 
 ## 12. 下一步
 
-1. 等 Eric 说在 iPhone 上看到的效果：首页是不是只有 Push、Pull 和 Backlog、点进去重量和备注对不对、旧日子还亮不亮。
+1. 等 Eric 回答第 9 节第 1 条；他说要，就让 `deleteExerciseConfirm()` 把动作放进 `state.backlog`。
 2. 他提出问题就按第 6 节流程：写会失败的测试，再改，修完在「修复记录」最上面加一条。
 3. 动代码前先用云端真实数据只读检查旧数据是否完整。
 4. 改完提交并推到 `origin/main`（不用问）；然后按 `CLAUDE.md` 问他要不要发更新。
@@ -238,7 +241,7 @@ cd tests && npm install && npm test   # 约 2 秒，现在 76 条
   - 没有查到 iOS 的公开延迟数字，必须在 iPhone 上实测。有开发者报告订阅无故消失（个例），所以每次打开 App 要检查订阅。
   - Edge Function 免费版最长运行 150 秒（supabase.com），不能靠函数等待 4:30，要用 pg_cron 查到期提醒。pg_cron 每次运行都写进 `cron.job_run_details`，要定期清理。
 - **方案（Agent 提的，Eric 没批准）**：
-  1. 动作加可选字段 `restTargetSeconds`，老数据没有就当没设。`enterRoutine()` 是逐个字段拷模板的，要在那里加上这个字段。
+  1. 动作加可选字段 `restTargetSeconds`，老数据没有就当没设。`toSessionExercise()` 是逐个字段拷模板的，要在那里加上这个字段。
   2. 动作卡片加小框设目标，休息时显示 `2:14 / 3:00`，超时后数字变样式（只用黑白灰）。
   3. 加只处理推送的 service worker（不缓存页面）和“开启休息提醒”按钮。
   4. 云端加 `push_subscriptions`、`rest_alarms` 两张表和 RLS，一个发推送的 Edge Function，一个每 5 秒查到期提醒的 pg_cron。
