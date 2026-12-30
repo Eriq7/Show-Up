@@ -630,3 +630,80 @@ test('a part’s card says nothing until it is trained, then that it’s in prog
 
   assert.deepEqual({ untouched, during, after: app.cardStatus('胸') }, { untouched: '', during: '进行中', after: '今天' });
 });
+
+// ───── an exercise: delete it, or move it to the Backlog ─────
+
+// A chest workout in progress with 卧推 (60×12, noted) and 飞鸟, one set each.
+async function chestInProgress() {
+  const phone = newPhone();
+  const app = await phone.launch();
+  await app.register(EMAIL, PASSWORD);
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 1);
+  app.editCell(0, 0, 'weight', 60);
+  app.editCell(0, 0, 'reps', 12);
+  app.writeNote(0, '座椅 4 档');
+  app.addExercise('飞鸟', 1);
+  return { phone, app };
+}
+
+test('moving an exercise to the Backlog takes it out of the part and keeps its weights and note', async () => {
+  const { phone, app } = await chestInProgress();
+  app.shelveExercise(0);
+  const during = app.exerciseNames;
+  await app.endWorkout();
+  const again = await phone.launch();
+
+  assert.deepEqual({ during, backlog: again.backlog, dialogs: phone.dialogs },
+    { during: ['飞鸟'], backlog: [{ name: '卧推', sets: '60×12', note: '座椅 4 档' }], dialogs: [] });
+  await again.openRoutine('胸');
+  assert.deepEqual(again.exerciseNames, ['飞鸟']);
+});
+
+test('deleting an exercise does not put it in the Backlog', async () => {
+  const { app } = await chestInProgress();
+  app.deleteExercise(0);
+
+  assert.deepEqual({ left: app.exerciseNames, backlog: app.hasBacklog }, { left: ['飞鸟'], backlog: false });
+});
+
+test('an exercise done today and then moved to the Backlog still counts for today', async () => {
+  const { phone, app } = await chestInProgress();
+  app.completeSets(0, 1);
+  app.shelveExercise(0);
+  phone.advance(HOUR);
+  await app.endWorkout();
+
+  assert.deepEqual(
+    { today: app.heat(TODAY), training: (await app.dayTraining(TODAY))[0].exercises.map(e => `${e.name} ${e.sets}`) },
+    { today: ['胸'], training: ['飞鸟 0×0', '卧推 60×12'] });
+});
+
+test('moving an exercise to the Backlog by mistake is undone by picking it up, sets done and all', async () => {
+  const { phone, app } = await chestInProgress();
+  app.completeSets(0, 1);
+  app.shelveExercise(0);
+  await app.goHome();
+  app.pickUp('卧推', '胸');
+  await app.openRoutine('胸');
+  phone.advance(HOUR);
+  await app.endWorkout();
+
+  assert.deepEqual(
+    { today: app.heat(TODAY), training: (await app.dayTraining(TODAY))[0].exercises.map(e => e.name), backlog: app.hasBacklog },
+    { today: ['胸'], training: ['飞鸟', '卧推'], backlog: false });
+});
+
+test('taking an exercise out while resting in a later one leaves that rest running', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 1);
+  app.addExercise('飞鸟', 2);
+  app.tapAction(1, 0); // rest
+  app.shelveExercise(0);
+  phone.advance(MINUTE);
+  app.tapAction(0, 0); // end rest
+
+  assert.match(app.row(0, 0).children[3].textContent, /1:00/);
+});

@@ -430,6 +430,7 @@
 <div id="exercise-menu-overlay" class="overlay">
   <div id="exercise-menu-box" class="sheet-box">
     <button class="menu-item" onclick="renameExercisePrompt()" data-i18n="renameExercise">重命名动作</button>
+    <button class="menu-item" id="exercise-shelve" onclick="shelveExercise()" data-i18n="shelveExercise">移到 Backlog</button>
     <button class="menu-item menu-item-danger" onclick="deleteExerciseConfirm()" data-i18n="deleteExercise">删除动作</button>
     <button class="menu-cancel" onclick="closeExerciseMenu()" data-i18n="cancel">取消</button>
   </div>
@@ -731,6 +732,8 @@ const STRINGS = {
     addExercise: '＋ 添加动作',
     endWorkout: '结束训练',
     renameExercise: '重命名动作',
+    shelveExercise: '移到 Backlog',
+    shelved: '已移到 Backlog',
     deleteExercise: '删除动作',
     cancel: '取消',
     endConfirmTitle: '结束本次训练？',
@@ -749,7 +752,7 @@ const STRINGS = {
     keepOneSet: '至少保留一组，如需删除请删除整个动作',
     deleteSetConfirm: n => `删除第 ${n} 组？`,
     renamePrompt: '新动作名称',
-    deleteExerciseConfirm: name => `确认删除「${name}」？`,
+    deleteExerciseConfirm: name => `确认删除「${name}」？它不会进 Backlog，以前练过的记录还在。`,
     loginButton: '登录 / 注册',
     syncSignedOut: '未登录：数据只在这台手机上',
     syncSavedToCloud: '✓ 已保存到云端',
@@ -827,6 +830,8 @@ const STRINGS = {
     addExercise: '＋ Add exercise',
     endWorkout: 'End workout',
     renameExercise: 'Rename exercise',
+    shelveExercise: 'Move to Backlog',
+    shelved: 'Moved to Backlog',
     deleteExercise: 'Delete exercise',
     cancel: 'Cancel',
     endConfirmTitle: 'End this workout?',
@@ -845,7 +850,7 @@ const STRINGS = {
     keepOneSet: 'Keep at least one set. To remove them all, delete the exercise.',
     deleteSetConfirm: n => `Delete set ${n}?`,
     renamePrompt: 'New exercise name',
-    deleteExerciseConfirm: name => `Delete "${name}"?`,
+    deleteExerciseConfirm: name => `Delete "${name}"? It won't go to the Backlog. Past workouts keep it.`,
     loginButton: 'Log in / Sign up',
     syncSignedOut: 'Not logged in: data stays on this phone',
     syncSavedToCloud: '✓ Saved to cloud',
@@ -1385,12 +1390,14 @@ function drawBacklog() {
 }
 
 // Moves an exercise out of the Backlog to the end of a part. If that part is being trained it joins the
-// workout, which becomes the part's exercises when it ends.
+// workout, which becomes the part's exercises when it ends; sets done before it was moved out count again.
 function pickUp(i, id) {
   const [ex] = state.backlog.splice(i, 1);
   const ses = state.activeSession;
   if (ses && ses.routineKey === id) {
-    ses.currentSetCursors[ses.exercises.length] = 0;
+    const before = (ses.shelved || []).find(x => x.ex.name === ex.name);
+    if (before) ses.shelved = ses.shelved.filter(x => x !== before);
+    ses.currentSetCursors[ses.exercises.length] = before ? before.cursor : 0;
     ses.exercises.push(toSessionExercise(ex));
   } else {
     state.routines[id].exercises.push(ex);
@@ -2127,6 +2134,11 @@ function cancelEndWorkout() {
   document.getElementById('end-confirm-overlay').classList.remove('open');
 }
 
+// The glass is only for the workout it's in: last time's numbers stay out of the template and the history.
+function withoutGlass(ex) {
+  return { ...ex, sets: ex.sets.map(({ prev, revealed, ...s }) => s) };
+}
+
 // Copy the active session into its routine as next time's template, then clear it.
 // The workout also joins the upload queue for the cloud history.
 function finishSession() {
@@ -2135,8 +2147,8 @@ function finishSession() {
   if (ses) {
     checkedIn = checkIn(ses);
     const routineKey = ses.routineKey;
-    // The glass is only for this workout: last time's numbers stay out of the template and the history.
-    const exercises = ses.exercises.map(ex => ({ ...ex, sets: ex.sets.map(({ prev, revealed, ...s }) => s) }));
+    const exercises = ses.exercises.map(withoutGlass);
+    const doneThenShelved = (ses.shelved || []).map(x => x.ex);
     state.routines[routineKey].exercises = JSON.parse(JSON.stringify(exercises));
     state.routines[routineKey].lastTrainedAt = Date.now();
     queueWorkout({
@@ -2144,7 +2156,7 @@ function finishSession() {
       routineKey,
       startedAt: ses.startedAt,
       endedAt: Date.now(),
-      exercises: JSON.parse(JSON.stringify(exercises))
+      exercises: JSON.parse(JSON.stringify([...exercises, ...doneThenShelved]))
     });
   }
   state.activeSession = null;
@@ -2160,8 +2172,9 @@ function exercisePart(ex, routineKey) {
 // Parts with an exercise whose every set is done, in exercise order. Only these count as trained.
 function checkedInParts(ses) {
   const parts = [];
-  ses.exercises.forEach((ex, i) => {
-    if (!ex.sets.length || (ses.currentSetCursors[i] ?? 0) < ex.sets.length) return;
+  const worked = ses.exercises.map((ex, i) => ({ ex, cursor: ses.currentSetCursors[i] ?? 0 }));
+  [...worked, ...(ses.shelved || [])].forEach(({ ex, cursor }) => {
+    if (!ex.sets.length || cursor < ex.sets.length) return;
     const id = exercisePart(ex, ses.routineKey);
     if (!parts.includes(id)) parts.push(id);
   });
@@ -2219,26 +2232,44 @@ function renameExercisePrompt() {
   closeExerciseMenu();
 }
 
-function deleteExerciseConfirm() {
+// Takes an exercise out of the workout; the ones after it move up with their progress.
+function takeOutExercise(exIdx) {
   const ses = state.activeSession;
-  const ex = ses.exercises[activeMenuExIdx];
+  ses.exercises.splice(exIdx, 1);
+  const newCursors = {};
+  Object.keys(ses.currentSetCursors).forEach(k => {
+    const i = parseInt(k);
+    if (i !== exIdx) newCursors[i > exIdx ? i - 1 : i] = ses.currentSetCursors[k];
+  });
+  ses.currentSetCursors = newCursors;
+  const resting = ses.restingState;
+  if (resting && resting.exerciseIndex === exIdx) ses.restingState = null;
+  else if (resting && resting.exerciseIndex > exIdx) resting.exerciseIndex -= 1;
+}
+
+function deleteExerciseConfirm() {
+  const ex = state.activeSession.exercises[activeMenuExIdx];
   if (confirm(t('deleteExerciseConfirm', ex.name))) {
-    ses.exercises.splice(activeMenuExIdx, 1);
-    const newCursors = {};
-    Object.keys(ses.currentSetCursors).forEach(k => {
-      const i = parseInt(k);
-      if (i !== activeMenuExIdx) {
-        newCursors[i > activeMenuExIdx ? i - 1 : i] = ses.currentSetCursors[k];
-      }
-    });
-    ses.currentSetCursors = newCursors;
-    if (ses.restingState && ses.restingState.exerciseIndex === activeMenuExIdx) {
-      ses.restingState = null;
-    }
+    takeOutExercise(activeMenuExIdx);
     save();
     renderWorkout();
   }
   closeExerciseMenu();
+}
+
+// Moves an exercise from the workout to the Backlog. Sets already done still belong to today, so they wait
+// in the session's `shelved` for the workout to end.
+function shelveExercise() {
+  const ses = state.activeSession;
+  const ex = withoutGlass(ses.exercises[activeMenuExIdx]);
+  const cursor = ses.currentSetCursors[activeMenuExIdx] ?? 0;
+  if (cursor > 0) ses.shelved = [...(ses.shelved || []), { ex: JSON.parse(JSON.stringify(ex)), cursor }];
+  state.backlog.push(ex);
+  takeOutExercise(activeMenuExIdx);
+  save();
+  renderWorkout();
+  closeExerciseMenu();
+  toast(t('shelved'));
 }
 
 // ═══════════════════════════════════════════════════

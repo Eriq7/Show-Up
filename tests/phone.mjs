@@ -314,6 +314,14 @@ class App {
     this.$('#exercise-menu-box .menu-item-danger').click();
   }
 
+  // ⋯ → 移到 Backlog
+  shelveExercise(exIdx) {
+    this.$(`#exercise-card-${exIdx} .exercise-menu-btn`).click();
+    this.$('#exercise-shelve').click();
+  }
+
+  get exerciseNames() { return [...this.doc.querySelectorAll('.exercise-card .exercise-name')].map(e => e.textContent); }
+
   async endWorkout() {
     this.$('.btn-end-workout').click();
     this.$('.confirm-ok').click();
