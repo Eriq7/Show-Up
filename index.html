@@ -101,7 +101,8 @@
   }
   .part-menu:active { background: var(--raised); }
   .part-when { font-size: 13px; color: var(--ink2); white-space: nowrap; }
-  .part-when.now { color: var(--ink); font-weight: 600; }
+  .part-goal { font-size: 13px; color: var(--ink2); }
+  .part-when.now, .part-goal.now { color: var(--ink); font-weight: 600; }
   .strip { display: flex; justify-content: space-between; margin-top: 6px; }
   .m { display: block; width: 8px; height: 8px; border-radius: 2.5px; background: var(--raised); }
   .m.on { background: var(--col); }
@@ -328,7 +329,21 @@
   }
   .menu-item-danger { color: var(--danger); }
   .menu-cancel { flex: none; width: 100%; margin-top: 4px; }
-  #part-delete { text-align: center; }
+  #part-delete-ok { text-align: center; }
+
+  /* ───── a part's colour and goal ───── */
+  .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  .swatch { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 10px; background: var(--col); }
+  .swatch::before { content: ""; position: absolute; inset: -4px; } /* no gaps between tap targets */
+  .swatch.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+  .swatch.custom:not(.on) { background: conic-gradient(#ff5f57, #ffd23f, #4cd964, #34c8ff, #6f6bff, #ff5fd2, #ff5f57); }
+  .swatch.custom input { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+  .swatch.custom:focus-within { outline: 2px solid var(--ink); outline-offset: 6px; }
+  .field-hint { margin-top: 10px; font-size: 13px; line-height: 1.4; color: var(--ink2); }
+  .field-hint:empty { display: none; }
+  .goal-row { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+  .goal-row .modal-input { width: 64px; padding: 0; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .part-delete { display: block; width: 100%; min-height: 44px; margin-top: 8px; background: none; border: 0; font-size: 14px; color: var(--danger); }
 
   #backlog-list .h-ex { margin: 0; padding: 14px 0; border-top: 1px solid var(--line); }
   #backlog-list .h-ex:first-child { border-top: 0; padding-top: 0; }
@@ -459,7 +474,7 @@
       <input class="modal-input" id="modal-sets" type="number" inputmode="decimal" placeholder="6" min="1" max="20">
     </div>
     <div class="modal-field">
-      <div class="modal-label" id="modal-parts-label" data-i18n="exercisePart">这个动作练哪个部位</div>
+      <div class="modal-label" id="modal-parts-label" data-i18n="exercisePart">这个动作算哪个训练</div>
       <div class="chips" id="modal-parts" role="radiogroup" aria-labelledby="modal-parts-label"></div>
     </div>
     <div class="modal-btns">
@@ -469,19 +484,37 @@
   </div>
 </div>
 
-<!-- ═══════════════════════════ ADD PART ═══════════════════════════ -->
+<!-- ═══════════════════════════ A PART: NAME, COLOUR, GOAL ═══════════════════════════ -->
 <div id="addpart-overlay" class="overlay">
   <div class="sheet-box">
-    <div class="modal-title" data-i18n="addPartTitle">加部位</div>
+    <div class="modal-title" id="part-form-title"></div>
+    <div class="modal-field" id="part-name-field">
+      <label class="modal-label" for="part-name" data-i18n="partName">名字</label>
+      <input class="modal-input" id="part-name" type="text" maxlength="10" placeholder="比如 腿" data-i18n-placeholder="partPlaceholder" autocomplete="off">
+    </div>
     <div class="modal-field">
-      <label class="modal-label" for="part-name" data-i18n="partName">部位名称</label>
-      <input class="modal-input" id="part-name" type="text" maxlength="10" placeholder="比如 小腿" data-i18n-placeholder="partPlaceholder" autocomplete="off">
+      <div class="modal-label" id="part-colors-label" data-i18n="partColor">格子上的颜色</div>
+      <div class="swatches" id="part-colors" role="group" aria-labelledby="part-colors-label">
+        <span class="swatch custom"><input type="color" id="part-color-custom" aria-label="自定义颜色" data-i18n-aria="customColor"></span>
+      </div>
+      <div class="field-hint" id="part-color-hint" role="status"></div>
+    </div>
+    <div class="modal-field">
+      <div class="modal-label" data-i18n="goal">目标（可以空着）</div>
+      <div class="goal-row">
+        <span data-i18n="goalEvery">每</span>
+        <input class="modal-input" id="goal-days" type="text" inputmode="numeric" maxlength="2" placeholder="–" autocomplete="off" aria-label="天数" data-i18n-aria="ariaGoalDays">
+        <span data-i18n="goalDays">天练</span>
+        <input class="modal-input" id="goal-times" type="text" inputmode="numeric" maxlength="2" placeholder="–" autocomplete="off" aria-label="次数" data-i18n-aria="ariaGoalTimes">
+        <span data-i18n="goalTimes">次</span>
+      </div>
     </div>
     <div class="sheet-error" id="part-error" role="alert"></div>
     <div class="modal-btns">
-      <button class="modal-cancel" onclick="closeAddPart()" data-i18n="cancel">取消</button>
-      <button class="modal-confirm" id="part-add-confirm" onclick="confirmAddPart()" data-i18n="add">添加</button>
+      <button class="modal-cancel" onclick="closePartForm()" data-i18n="cancel">取消</button>
+      <button class="modal-confirm" id="part-add-confirm" onclick="confirmPartForm()"></button>
     </div>
+    <button class="part-delete" id="part-delete" onclick="askDeletePart()"></button>
   </div>
 </div>
 
@@ -490,7 +523,7 @@
   <div class="sheet-box">
     <div class="confirm-title" id="part-sheet-title"></div>
     <div class="confirm-msg" data-i18n="deletePartMsg"></div>
-    <button class="menu-item menu-item-danger" id="part-delete" onclick="confirmDeletePart()" data-i18n="deletePart">删除这个部位</button>
+    <button class="menu-item menu-item-danger" id="part-delete-ok" onclick="confirmDeletePart()"></button>
     <button class="menu-cancel" style="margin-top:8px" onclick="closePartSheet()" data-i18n="cancel">取消</button>
   </div>
 </div>
@@ -578,12 +611,13 @@ const STORAGE_KEY = 'showup:state';
 // (checked with dataviz validate_palette --mode dark --surface "#1c1c1e" --pairs all). Parts past the seventh share grey.
 const PALETTE = ['#c03809', '#bf8532', '#205bf7', '#00aa95', '#047745', '#8f81e8', '#9f40a8'];
 const OTHER_COLOR = '#8e8e93';
-// The three parts every install starts with; their colours never move.
+// The three parts every install starts with, in the first three colours.
 const BUILTIN_PARTS = ['chest', 'shoulders', 'back'];
 
-// state.routines[partId]  { displayName, color, lastTrainedAt, exercises: [{ name, note, sets, part? }], archived? }
+// state.routines[partId]  { displayName, color, lastTrainedAt, exercises: [{ name, note, sets, part? }], archived?, goal? }
 //   `archived`: the user deleted the part. Its exercises move to the backlog; the rest stays, because its days
 //   are still on the heatmap: as Push or Pull when shownAs() finds one for it, else under its own name and colour.
+//   `goal`: { days, times, since }, to train it `times` times every `days` days; `since` is the day it was set.
 //   `part`: the part the exercise trains, when it isn't the one whose card it sits in.
 // state.backlog           [{ name, note, sets, part? }] exercises in no part, kept to look at or pick up again
 // state.partOrder         part ids in the order the home page shows them (user_state is jsonb: key order isn't kept)
@@ -690,13 +724,24 @@ const STRINGS = {
     ariaRoutine: name => `${name}训练`,
     back: '返回',
     startTraining: '开始训练',
-    addPart: '＋ 加部位',
-    addPartTitle: '加部位',
-    partName: '部位名称', partPlaceholder: '比如 小腿',
+    addPart: '＋ 加训练',
+    addPartTitle: '加训练',
+    partName: '名字', partPlaceholder: '比如 腿',
+    partColor: '格子上的颜色', customColor: '自定义颜色',
+    colorLike: n => `跟“${n}”太像，格子上分不清`,
+    colorDark: '太暗了，格子上看着像没练',
+    goal: '目标（可以空着）',
+    goalEvery: '每', goalDays: '天练', goalTimes: '次', ariaGoalDays: '天数', ariaGoalTimes: '次数',
+    goalBad: '天数和次数都要填整数，次数不能比天数多',
+    goalLeft: (days, n) => `${days} 天内练 ${n} 次`,
+    goalTomorrow: n => `明天到期，差 ${n} 次`,
+    goalToday: n => `今天到期，差 ${n} 次`,
+    goalLate: (days, n) => `超了 ${days} 天，差 ${n} 次`,
+    save: '保存',
     partDup: n => `已经有“${n}”了`,
-    partAdded: n => `已加部位“${n}”`,
+    partAdded: n => `已加“${n}”`,
     ariaPartMenu: n => `${n}：更多`,
-    deletePart: '删除这个部位',
+    deletePart: n => `删除“${n}”`,
     deletePartTitle: n => `删除“${n}”？`,
     deletePartMsg: '里面的动作会放进 Backlog，重量和备注都在，随时能拿出来接着练。练过的日子在热力图上照样亮。',
     partDeleted: n => `已删除“${n}”`,
@@ -711,9 +756,9 @@ const STRINGS = {
     dayLabel: (m, d) => `${m + 1} 月 ${d} 日`,
     todayDate: label => `今天，${label}`,
     dayHistory: '这天的训练',
-    dayOn: '点部位可以补上或去掉。',
-    dayOff: '这天没有打卡，点部位可以补上。',
-    exercisePart: '这个动作练哪个部位',
+    dayOn: '点一下可以补上或去掉。',
+    dayOff: '这天没有打卡，点一下可以补上。',
+    exercisePart: '这个动作算哪个训练',
     checkedIn: names => `${names}已打卡`,
     noCheckIn: '没有做完的动作，今天不打卡',
     join: '、',
@@ -787,13 +832,24 @@ const STRINGS = {
     ariaRoutine: name => `${name} workout`,
     back: 'Back',
     startTraining: 'Start training',
-    addPart: '＋ Add part',
-    addPartTitle: 'Add part',
-    partName: 'Part name', partPlaceholder: 'e.g. Calves',
+    addPart: '＋ Add workout',
+    addPartTitle: 'Add workout',
+    partName: 'Name', partPlaceholder: 'e.g. Legs',
+    partColor: 'Color on the heatmap', customColor: 'Custom color',
+    colorLike: n => `Too close to “${n}” to tell apart on the heatmap`,
+    colorDark: 'Too dark: on the heatmap it looks like a day off',
+    goal: 'Goal (optional)',
+    goalEvery: 'Every', goalDays: 'days, train', goalTimes: 'times', ariaGoalDays: 'Days', ariaGoalTimes: 'Times',
+    goalBad: 'Fill in both with whole numbers, and no more times than days',
+    goalLeft: (days, n) => `${n} more in ${days} days`,
+    goalTomorrow: n => `${n} more by tomorrow`,
+    goalToday: n => `${n} more due today`,
+    goalLate: (days, n) => `${days}d late, ${n} to go`,
+    save: 'Save',
     partDup: n => `“${n}” already exists`,
     partAdded: n => `Added “${n}”`,
     ariaPartMenu: n => `${n}: more`,
-    deletePart: 'Delete this part',
+    deletePart: n => `Delete “${n}”`,
     deletePartTitle: n => `Delete “${n}”?`,
     deletePartMsg: 'Its exercises move to the Backlog with their weights and notes, ready to pick up again. The days you trained it stay on the heatmap.',
     partDeleted: n => `Deleted “${n}”`,
@@ -808,9 +864,9 @@ const STRINGS = {
     dayLabel: (m, d) => `${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m]} ${d}`,
     todayDate: label => `Today, ${label}`,
     dayHistory: 'Training that day',
-    dayOn: 'Tap a part to add or remove it.',
-    dayOff: 'Nothing logged this day. Tap a part to add it.',
-    exercisePart: 'Which part does it train?',
+    dayOn: 'Tap one to add or remove it.',
+    dayOff: 'Nothing logged this day. Tap one to add it.',
+    exercisePart: 'Which workout does it count for?',
     checkedIn: names => `${names} logged`,
     noCheckIn: 'No exercise finished, so nothing logged today',
     join: ', ',
@@ -954,6 +1010,7 @@ window.addEventListener('load', () => { load(); render(); startSync(); });
 // ═══════════════════════════════════════════════════
 const PX = 22, PY = 22, MONTH_H = 20;
 let heatCells = [];
+let drawnDay = null; // the day that was today when the home page was drawn
 let pendingLit = null; // parts just checked in: their tiles spring in once the home page is drawn
 
 const keyHtml = c => `<i class="key" style="--col:${c}" data-color="${c}"></i>`;
@@ -1023,6 +1080,7 @@ function buildHeat() {
   const pastCols = Math.floor(Math.round((today - from) / 864e5) / 7) + 1;
   const futureCols = Math.max(2, Math.ceil(0.25 * W / PX));
 
+  drawnDay = todayIso;
   heat.innerHTML = '';
   heat.style.width = (pastCols + futureCols) * PX - 4 + 'px';
   heat.style.height = MONTH_H + 7 * PY - 4 + 'px';
@@ -1066,7 +1124,6 @@ function buildHeat() {
 
 // Colours the tiles and the part cards from state.logs.
 function paintHeat() {
-  const todayIso = isoOf(todayDate());
   heatCells.forEach(({ b, iso }) => {
     const on = partsOn(iso);
     const names = on.map(routineName);
@@ -1074,27 +1131,62 @@ function paintHeat() {
     b.dataset.parts = names.join('|');
     b.setAttribute('aria-label', `${dayText(iso)} ${names.join(t('join'))}`.trim());
   });
-  renderParts(todayIso);
+  renderParts();
 }
 
-function whenLabel(id, todayIso) {
+function daysAgo(iso) {
+  const { y, m, d } = parseIso(iso);
+  return Math.round((todayDate() - new Date(y, m, d)) / 864e5);
+}
+
+function whenLabel(id) {
   if (state.activeSession && state.activeSession.routineKey === id) return { text: t('inProgress'), now: true };
-  const days = [...new Set(daysOf(id))].sort();
+  const days = daysOf(id);
   if (!days.length) return { text: '' };
-  const { y, m, d } = parseIso(days[days.length - 1]);
-  const ago = Math.round((todayDate() - new Date(y, m, d)) / 864e5);
+  const ago = Math.min(...days.map(daysAgo));
   if (ago <= 0) return { text: t('today'), now: true };
   if (ago === 1) return { text: t('yesterday') };
   return { text: t('daysAgo', ago) };
 }
 
-function renderParts(todayIso) {
+// Where a part stands with its goal: train it `need` more times in `left` days (below 0 once late). null without one.
+// A round lasts goal.days and is done after goal.times days of training; the next one counts from the day that was,
+// early or late. The first counts from the day the goal was set, or from the last time trained if the days just
+// before already met it.
+function goalStatus(id) {
+  const { goal } = state.routines[id];
+  if (!goal) return null;
+  const ago = [...new Set(daysOf(id))].map(daysAgo).sort((a, b) => b - a); // in days ago, oldest first
+  const set = daysAgo(goal.since);
+  const before = ago.filter(n => n >= set && n <= set + goal.days);
+  const met = before.length >= goal.times;
+  let from = met ? before[before.length - 1] : set;
+  let done = ago.filter(n => met ? n < from : n <= from);
+  while (done.length >= goal.times) {
+    from = done[goal.times - 1];
+    done = done.slice(goal.times);
+  }
+  return { left: goal.days - from, need: goal.times - done.length };
+}
+
+function goalLabel(id) {
+  const status = goalStatus(id);
+  if (!status) return null;
+  const { left, need } = status;
+  if (left < 0) return { text: t('goalLate', -left, need), now: true };
+  if (left === 0) return { text: t('goalToday', need), now: true };
+  if (left === 1) return { text: t('goalTomorrow', need) };
+  return { text: t('goalLeft', left, need) };
+}
+
+function renderParts() {
   const box = document.getElementById('parts');
   box.innerHTML = '';
   const today = todayDate();
   partIds().forEach(id => {
     const color = partColor(id);
-    const when = whenLabel(id, todayIso);
+    const when = whenLabel(id);
+    const goal = goalLabel(id);
     const days = daysOf(id);
     let strip = '';
     for (let i = 13; i >= 0; i--) {
@@ -1109,6 +1201,7 @@ function renderParts(todayIso) {
     b.innerHTML =
       `<span class="part-name">${keyHtml(color)}<span>${esc(routineName(id))}</span></span>` +
       `<span class="part-when${when.now ? ' now' : ''}">${esc(when.text)}</span>` +
+      (goal ? `<span class="part-goal${goal.now ? ' now' : ''}">${esc(goal.text)}</span>` : '') +
       `<span class="strip" aria-hidden="true">${strip}</span>`;
     b.onclick = () => navigate(id);
     const menu = document.createElement('button');
@@ -1116,7 +1209,7 @@ function renderParts(todayIso) {
     menu.className = 'part-menu';
     menu.setAttribute('aria-label', t('ariaPartMenu', routineName(id)));
     menu.textContent = '⋯';
-    menu.onclick = () => openPartSheet(id);
+    menu.onclick = () => openPartForm(id);
     const wrap = document.createElement('div');
     wrap.className = 'part-wrap';
     wrap.append(b, menu);
@@ -1140,7 +1233,7 @@ function renderParts(todayIso) {
   add.className = 'add-part';
   add.id = 'btn-add-part';
   add.textContent = t('addPart');
-  add.onclick = openAddPart;
+  add.onclick = () => openPartForm(null);
   box.appendChild(add);
 }
 
@@ -1148,6 +1241,13 @@ function renderHome() {
   buildHeat();
   if (pendingLit) { lightUp(pendingLit); pendingLit = null; }
 }
+
+// The phone keeps the app in memory overnight: coming back to it, "today" and the goals' days left are a day behind.
+function catchUpWithToday() {
+  if (drawnDay && drawnDay !== isoOf(todayDate())) refreshHome();
+}
+window.addEventListener('pageshow', catchUpWithToday);
+document.addEventListener('visibilitychange', catchUpWithToday);
 
 // The one big moment: today's tile springs in, then the same day on each part's strip.
 function lightUp(ids) {
@@ -1277,13 +1377,13 @@ function toggleDayPart(id) {
   if (chip) chip.focus();
 }
 
-// ───── adding a part ─────
-// A part is found by the name it shows, in either language, deleted ones too.
+// ───── adding a part, and changing one's colour or goal ─────
+// A part is found by the name it shows, in either language, deleted ones too. Spaces don't matter.
 function findPartByName(name) {
-  const want = name.trim().toLowerCase();
+  const plain = n => n.replace(/\s+/g, '').toLowerCase();
   return allPartIds().find(id => [
     state.routines[id].displayName, STRINGS.zh.routines[id], STRINGS.en.routines[id]
-  ].some(n => n && n.toLowerCase() === want));
+  ].some(n => n && plain(n) === plain(name)));
 }
 
 function addPartNamed(name) {
@@ -1294,49 +1394,142 @@ function addPartNamed(name) {
   return id;
 }
 
-function openAddPart() {
-  document.getElementById('part-name').value = '';
-  document.getElementById('part-error').textContent = '';
-  document.getElementById('addpart-overlay').classList.add('open');
-  setTimeout(() => document.getElementById('part-name').focus(), 100);
+let formPart = null;  // the part whose colour and goal are being changed; null while adding one
+let formColor = null;
+let colorPicked = false; // the user picked formColor; until then it's the one suggested
+
+const field = id => document.getElementById(id);
+
+function openPartForm(id) {
+  formPart = id;
+  const { goal } = state.routines[id] || {};
+  field('part-form-title').textContent = id ? routineName(id) : t('addPartTitle');
+  field('part-name-field').style.display = id ? 'none' : 'block';
+  field('part-name').value = '';
+  field('goal-days').value = goal ? goal.days : '';
+  field('goal-times').value = goal ? goal.times : '';
+  field('part-error').textContent = '';
+  field('part-add-confirm').textContent = t(id ? 'save' : 'add');
+  field('part-delete').style.display = id ? 'block' : 'none';
+  field('part-delete').textContent = id ? t('deletePart', routineName(id)) : '';
+  suggestColor();
+  field('addpart-overlay').classList.add('open');
+  if (!id) setTimeout(() => field('part-name').focus(), 100);
 }
 
-function closeAddPart() {
-  document.getElementById('addpart-overlay').classList.remove('open');
+function closePartForm() {
+  field('addpart-overlay').classList.remove('open');
 }
 
-function confirmAddPart() {
-  const name = document.getElementById('part-name').value.trim();
-  if (!name) return;
-  const existing = findPartByName(name);
-  if (existing && isArchived(existing)) {
-    closeAddPart();
-    restorePart(existing);
+// The ready-made colours come first; the last square is the phone's own colour picker. That input stays the
+// same element throughout: replacing it would close the picker under the user's finger.
+const customColor = field('part-color-custom');
+PALETTE.forEach(c => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'swatch';
+  b.dataset.color = c;
+  b.style.setProperty('--col', c);
+  b.setAttribute('aria-label', c);
+  b.onclick = () => { colorPicked = true; showColor(c); };
+  customColor.parentElement.before(b);
+});
+customColor.addEventListener('input', () => { colorPicked = true; showColor(customColor.value); });
+field('part-name').addEventListener('input', () => { if (!colorPicked) suggestColor(); });
+
+// A part keeps its colour, and one that was deleted comes back in its own.
+function suggestColor() {
+  colorPicked = false;
+  const id = formPart || findPartByName(field('part-name').value);
+  showColor(id ? partColor(id) : nextPartColor(state.routines));
+}
+
+// How far apart two colours look: OKLab distance ×100. Under 15 is too close to tell apart
+// (the floor dataviz validate_palette uses; the ready-made colours are all at least 16 from each other).
+function colorGap(a, b) {
+  const [p, q] = [a, b].map(hex => {
+    const [r, g, bl] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
+    return [
+      0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7821717660 * m - 0.8086757660 * s,
+    ];
+  });
+  return 100 * Math.hypot(...p.map((v, i) => v - q[i]));
+}
+
+const EMPTY_TILE = '#1c1c1e'; // --card
+function colorWarning(color) {
+  if (colorGap(color, EMPTY_TILE) < 15) return t('colorDark');
+  const twin = partIds().find(id => id !== formPart && colorGap(color, partColor(id)) < 15);
+  return twin ? t('colorLike', routineName(twin)) : '';
+}
+
+function showColor(color) {
+  formColor = color;
+  customColor.value = color; // the picker opens on the colour that's picked
+  customColor.parentElement.style.setProperty('--col', color);
+  customColor.parentElement.classList.toggle('on', !PALETTE.includes(color));
+  document.querySelectorAll('#part-colors button').forEach(b => {
+    b.classList.toggle('on', b.dataset.color === color);
+    b.setAttribute('aria-pressed', String(b.dataset.color === color));
+  });
+  field('part-color-hint').textContent = colorWarning(color);
+}
+
+// The goal typed in: { days, times }, null when it's left empty, undefined when it makes no sense.
+function typedGoal() {
+  const [days, times] = ['goal-days', 'goal-times'].map(id => field(id).value.trim());
+  if (!days && !times) return null;
+  if (![days, times].every(v => /^\d+$/.test(v)) || Number(times) < 1 || Number(times) > Number(days)) return undefined;
+  return { days: Number(days), times: Number(times) };
+}
+
+function confirmPartForm() {
+  const name = field('part-name').value.trim();
+  if (!formPart && !name) return;
+  const known = formPart ? null : findPartByName(name);
+  if (known && !isArchived(known)) {
+    field('part-error').textContent = t('partDup', routineName(known));
     return;
   }
-  if (existing) {
-    document.getElementById('part-error').textContent = t('partDup', name);
+  const goal = typedGoal();
+  if (goal === undefined) {
+    field('part-error').textContent = t('goalBad');
     return;
   }
-  addPartNamed(name);
+  const id = formPart || known || addPartNamed(name);
+  const part = state.routines[id];
+  const kept = known ? goal || part.goal : goal; // a part that comes back brings its goal, counted from today
+  const same = !known && part.goal && kept && part.goal.days === kept.days && part.goal.times === kept.times;
+  if (!kept) delete part.goal;
+  else if (!same) part.goal = { days: kept.days, times: kept.times, since: isoOf(todayDate()) };
+  delete part.archived;
+  part.color = formColor;
   save();
-  closeAddPart();
+  closePartForm();
   renderHome();
-  toast(t('partAdded', name));
+  if (!formPart) toast(t(known ? 'partRestored' : 'partAdded', routineName(id)));
 }
 
 // ───── deleting a part, and getting it back ─────
 let sheetPart = null;
 
-function openPartSheet(id) {
-  sheetPart = id;
-  document.getElementById('part-sheet-title').textContent = t('deletePartTitle', routineName(id));
-  document.getElementById('part-overlay').classList.add('open');
+function askDeletePart() {
+  closePartForm();
+  sheetPart = formPart;
+  field('part-sheet-title').textContent = t('deletePartTitle', routineName(sheetPart));
+  field('part-delete-ok').textContent = t('deletePart', routineName(sheetPart));
+  field('part-overlay').classList.add('open');
 }
 
 function closePartSheet() {
   sheetPart = null;
-  document.getElementById('part-overlay').classList.remove('open');
+  field('part-overlay').classList.remove('open');
 }
 
 function confirmDeletePart() {
@@ -1352,13 +1545,6 @@ function confirmDeletePart() {
   save();
   renderHome();
   toast(t('partDeleted', routineName(id)));
-}
-
-function restorePart(id) {
-  delete state.routines[id].archived;
-  save();
-  renderHome();
-  toast(t('partRestored', routineName(id)));
 }
 
 // ───── the Backlog: exercises in no part, to look at or pick up again ─────
@@ -1431,10 +1617,10 @@ function pickUp(i, id) {
 }
 
 document.getElementById('part-name').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); confirmAddPart(); }
+  if (e.key === 'Enter') { e.preventDefault(); confirmPartForm(); }
 });
 overlayClosesOnOutsideTap('day-overlay', closeDay);
-overlayClosesOnOutsideTap('addpart-overlay', closeAddPart);
+overlayClosesOnOutsideTap('addpart-overlay', closePartForm);
 overlayClosesOnOutsideTap('import-overlay', closeImport);
 overlayClosesOnOutsideTap('part-overlay', closePartSheet);
 overlayClosesOnOutsideTap('backlog-overlay', closeBacklog);

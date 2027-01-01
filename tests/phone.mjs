@@ -181,16 +181,71 @@ class App {
     return works;
   }
 
-  addPart(name) {
-    this.$('#btn-add-part').click();
-    this.$('#part-name').value = name;
+  // `color`: one of the squares offered, or any other colour, picked with the phone's own colour picker.
+  // `goal`: [days, times], '' for a box left empty.
+  addPart(name, settings) {
+    this.openAddPart(name);
+    this.fillPart(settings);
     this.$('#part-add-confirm').click();
   }
 
-  // Taps ⋯ on a part's card, then the red delete button in the sheet that opens.
+  // Taps the add button and types a name, leaving the sheet open.
+  openAddPart(name) {
+    this.$('#btn-add-part').click();
+    this.$('#part-name').value = name;
+    this.$('#part-name').dispatchEvent(new this.window.Event('input', { bubbles: true }));
+  }
+
+  // Changes the colour or the goal in the open sheet.
+  fillPart({ color, goal } = {}) {
+    if (color) {
+      const square = this.$(`#part-colors [data-color="${color}"]`);
+      if (square) square.click();
+      else {
+        const picker = this.$('#part-color-custom');
+        picker.value = color;
+        picker.dispatchEvent(new this.window.Event('input', { bubbles: true }));
+      }
+    }
+    if (goal) {
+      this.$('#goal-days').value = String(goal[0]);
+      this.$('#goal-times').value = String(goal[1]);
+    }
+  }
+
+  // Taps ⋯ on a part's card, changes its colour or goal, and saves.
+  editPart(name, settings) {
+    this.openPart(name);
+    this.fillPart(settings);
+    this.$('#part-add-confirm').click();
+  }
+
+  openPart(name) { this.$(`.part-menu[aria-label="${name}：更多"]`).click(); }
+
+  // What the open sheet shows: the colour picked, the goal boxes, and the line under the colours.
+  get partSheet() {
+    const on = this.$('#part-colors .on');
+    return {
+      color: on.dataset.color || this.$('#part-color-custom').value,
+      goal: [this.$('#goal-days').value, this.$('#goal-times').value],
+      hint: this.$('#part-color-hint').textContent,
+    };
+  }
+
+  get partSheetOpen() { return this.$('#addpart-overlay').classList.contains('open'); }
+
+  // The line on a part's card about its goal. '' without one.
+  goalLine(name) {
+    const card = [...this.doc.querySelectorAll('#parts .part[data-id]')].find(b => b.querySelector('.part-name').textContent === name);
+    const line = card.querySelector('.part-goal');
+    return line ? line.textContent : '';
+  }
+
+  // Taps ⋯ on a part's card, then the red delete button, then confirms.
   deletePart(name) {
-    this.$(`.part-menu[aria-label="${name}：更多"]`).click();
+    this.openPart(name);
     this.$('#part-delete').click();
+    this.$('#part-delete-ok').click();
   }
 
   get hasBacklog() { return !!this.$('#btn-backlog'); }
@@ -249,6 +304,12 @@ class App {
     const btn = this.$('#import-confirm');
     if (!btn.disabled) btn.click();
     return said;
+  }
+
+  // Back to the app from another one, without it having been killed.
+  async comeBack() {
+    this.doc.dispatchEvent(new this.window.Event('visibilitychange'));
+    await this.phone.settle();
   }
 
   // The 中文 / English button under the dragons.

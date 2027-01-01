@@ -218,6 +218,196 @@ test('each part has its own colour, and parts past the seventh share grey', asyn
     ['#c03809', '#bf8532', '#205bf7', '#00aa95', '#047745', '#8f81e8', '#9f40a8', '#8e8e93']);
 });
 
+test('a colour picked while adding a part is the one on its card and its days', async () => {
+  const app = await newPhone().launch();
+  app.addPart('腿', { color: '#9f40a8' });
+  app.addPart('跑步', { color: '#ff2d95' }); // not one of the squares: from the phone's colour picker
+  app.toggleDay(TODAY, '腿');
+  app.toggleDay('2026-10-18', '跑步');
+
+  assert.deepEqual(
+    { cards: [app.partColor('腿'), app.partColor('跑步')], days: [app.heatColor(TODAY), app.heatColor('2026-10-18')] },
+    { cards: ['#9f40a8', '#ff2d95'], days: ['#9f40a8', '#ff2d95'] });
+});
+
+test('a part’s colour can be changed later, and its old days change with it', async () => {
+  const phone = newPhone();
+  let app = await phone.launch();
+  app.toggleDay('2026-10-10', '胸');
+  app.editPart('胸', { color: '#9f40a8' });
+  app = await phone.launch();
+
+  assert.deepEqual({ card: app.partColor('胸'), day: app.heatColor('2026-10-10') }, { card: '#9f40a8', day: '#9f40a8' });
+});
+
+test('the sheet warns about a colour that can’t be told apart from another part’s, or from an empty day', async () => {
+  const app = await newPhone().launch(); // 背 is #205bf7
+  app.openAddPart('腿');
+  const hint = color => { app.fillPart({ color }); return app.partSheet.hint; };
+
+  assert.deepEqual(
+    [hint('#205bf7'), hint('#2a5fe0'), hint('#00aa95'), hint('#202024')],
+    ['跟“背”太像，格子上分不清', '跟“背”太像，格子上分不清', '', '太暗了，格子上看着像没练']);
+});
+
+test('a part’s own colour is no clash when changing it', async () => {
+  const app = await newPhone().launch();
+  app.openPart('背');
+
+  assert.deepEqual(app.partSheet, { color: '#205bf7', goal: ['', ''], hint: '' });
+});
+
+// ───── goals ─────
+
+const DAY = 24 * HOUR;
+
+// The goal line on a part's card as the days go by: { days later: line }.
+async function goalOver(phone, name, offsets) {
+  const start = phone.now, lines = {};
+  for (const n of offsets) {
+    phone.now = start + n * DAY;
+    lines[n] = (await phone.launch()).goalLine(name);
+  }
+  return lines;
+}
+
+test('a goal counts down from the last time the part was trained, and says how late it is', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  app.addPart('腿', { goal: [10, 1] });
+  const unset = app.goalLine('胸');
+  const untrained = app.goalLine('腿');
+  app.toggleDay(TODAY, '腿');
+
+  assert.deepEqual({ unset, untrained, after: await goalOver(phone, '腿', [0, 3, 9, 10, 12]) }, {
+    unset: '', untrained: '10 天内练 1 次',
+    after: { 0: '10 天内练 1 次', 3: '7 天内练 1 次', 9: '明天到期，差 1 次', 10: '今天到期，差 1 次', 12: '超了 2 天，差 1 次' } });
+});
+
+test('training late meets the goal and starts the count again', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  app.addPart('腿', { goal: [10, 1] });
+  phone.advance(12 * DAY); // 2026-10-31
+  const late = await phone.launch();
+  const before = late.goalLine('腿');
+  late.toggleDay('2026-10-31', '腿');
+
+  assert.deepEqual([before, late.goalLine('腿')], ['超了 2 天，差 1 次', '10 天内练 1 次']);
+});
+
+test('a goal of several times says how many are left, and starts over once they’re all done', async () => {
+  const phone = newPhone(); // October 19
+  let app = await phone.launch();
+  app.editPart('胸', { goal: [7, 3] });
+  const lines = [app.goalLine('胸')];
+  for (const day of ['2026-10-19', '2026-10-21', '2026-10-23']) {
+    phone.now = Date.parse(`${day}T22:00:00Z`);
+    app = await phone.launch();
+    app.toggleDay(day, '胸');
+    lines.push(app.goalLine('胸'));
+  }
+
+  assert.deepEqual(lines, ['7 天内练 3 次', '7 天内练 2 次', '5 天内练 1 次', '7 天内练 3 次']);
+});
+
+test('setting a goal counts from the last time trained when that already meets it, else from today', async () => {
+  const app = await newPhone().launch();
+  app.toggleDay('2026-10-16', '胸');  // 3 days ago
+  app.toggleDay('2026-09-20', '肩');  // a month ago
+  app.toggleDay('2026-10-18', '背');  // once, of the 3 times wanted
+  app.editPart('胸', { goal: [10, 1] });
+  app.editPart('肩', { goal: [10, 1] });
+  app.editPart('背', { goal: [7, 3] });
+
+  assert.deepEqual(['胸', '肩', '背'].map(n => app.goalLine(n)), ['7 天内练 1 次', '10 天内练 1 次', '7 天内练 3 次']);
+});
+
+test('finishing a workout moves its goal on', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  app.editPart('胸', { goal: [7, 2] });
+  await app.openRoutine('胸');
+  app.addExercise('卧推', 1);
+  app.completeSets(0, 1);
+  await app.endWorkout();
+
+  assert.equal(app.goalLine('胸'), '7 天内练 1 次');
+});
+
+test('the days of the parts Push replaced count towards its goal', async () => {
+  const { app } = await pushPull({ chest: ['2026-10-17'], shoulders: ['2026-10-17'], back: ['2026-10-18'] });
+  app.editPart('Push', { goal: [4, 1] });
+
+  assert.equal(app.goalLine('Push'), '2 天内练 1 次');
+});
+
+test('a goal that makes no sense is refused and the sheet stays open', async () => {
+  const app = await newPhone().launch();
+  const tries = [[10, ''], ['', 1], [0, 0], [3, 4], ['abc', 1], [1.5, 1]].map(goal => {
+    app.addPart('腿', { goal });
+    return [app.partSheetOpen, app.partError];
+  });
+
+  const refused = [true, '天数和次数都要填整数，次数不能比天数多'];
+  assert.deepEqual({ tries, cards: app.partCards }, { tries: tries.map(() => refused), cards: ['胸', '肩', '背'] });
+});
+
+test('a goal can be looked up, changed and taken off', async () => {
+  const phone = newPhone();
+  let app = await phone.launch();
+  app.addPart('腿', { goal: [10, 1] });
+  phone.advance(4 * DAY);
+  app = await phone.launch();
+  app.openPart('腿');
+  const shown = app.partSheet.goal;
+  app.fillPart({ color: '#9f40a8' }); // the goal itself isn't touched, so its count isn't either
+  app.$('#part-add-confirm').click();
+  const same = app.goalLine('腿');
+  app.editPart('腿', { goal: [15, 1] });
+  const changed = app.goalLine('腿');
+  app.editPart('腿', { goal: ['', ''] });
+
+  assert.deepEqual({ shown, same, changed, off: app.goalLine('腿') },
+    { shown: ['10', '1'], same: '6 天内练 1 次', changed: '15 天内练 1 次', off: '' });
+});
+
+test('a part brought back with the goal it had starts counting from that day', async () => {
+  const phone = newPhone();
+  let app = await phone.launch();
+  app.addPart('腿', { goal: [10, 1] });
+  app.deletePart('腿');
+  phone.advance(30 * DAY);
+  app = await phone.launch();
+  app.addPart('腿');
+
+  assert.equal(app.goalLine('腿'), '10 天内练 1 次');
+});
+
+test('colours and goals are there on a new phone after signing in', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  await app.register(EMAIL, PASSWORD);
+  app.addPart('腿', { color: '#ff2d95', goal: [10, 1] });
+  await phone.settle();
+
+  const second = newPhone(phone.cloud);
+  const there = await second.launch();
+  await there.signIn(EMAIL, PASSWORD);
+  assert.deepEqual([there.partColor('腿'), there.goalLine('腿')], ['#ff2d95', '10 天内练 1 次']);
+});
+
+test('coming back to the app the next day moves every count on a day', async () => {
+  const phone = newPhone();
+  const app = await phone.launch();
+  app.addPart('腿', { goal: [10, 1] });
+  app.toggleDay(TODAY, '腿');
+  phone.advance(DAY);
+  await app.comeBack();
+
+  assert.deepEqual([app.cardStatus('腿'), app.goalLine('腿'), app.litToday('腿')], ['昨天', '9 天内练 1 次', false]);
+});
+
 // ───── old app data ─────
 
 const OLD_APP_EXPORT = JSON.stringify({
@@ -462,6 +652,19 @@ test('adding a part with a deleted part’s name brings its days back', async ()
   assert.deepEqual(
     { cards: app.partCards, lit: app.litToday('胸'), backlog: app.backlog.map(e => e.name) },
     { cards: ['胸', '肩', '背'], lit: true, backlog: ['卧推'] });
+});
+
+test('a deleted part is found without its space, and comes back in its own colour unless another is picked', async () => {
+  const { app } = await pushPull({ legs: ['2026-10-07'] });
+  app.openAddPart('战斗力腿');
+  const offered = app.partSheet.color;
+  app.$('#part-add-confirm').click();
+  const back = { cards: app.partCards, day: app.heat('2026-10-07'), color: app.partColor('战斗力 腿') };
+  app.deletePart('战斗力 腿');
+  app.addPart('战斗力 腿', { color: '#bf8532' });
+
+  assert.deepEqual({ offered, back, picked: app.heatColor('2026-10-07') }, {
+    offered: '#047745', back: { cards: ['Push', 'Pull', '战斗力 腿'], day: ['战斗力 腿'], color: '#047745' }, picked: '#bf8532' });
 });
 
 test('deleting the part being trained saves that workout first', async () => {
